@@ -1,9 +1,15 @@
 """Validation functions for config flow."""
 
 import logging
-from typing import Dict, List
+from typing import Dict, List, Optional
 
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from ..api.stromligning import validate_supplier
 from ..const.areas import AreaMapping
+from ..const.config import Config
+from ..const.errors import PriceFetchError
 from ..const.sources import Source
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,3 +42,26 @@ def validate_area_sources(area: str, available_sources: List[str]) -> Dict[str, 
             )
 
     return errors
+
+
+async def validate_stromligning_supplier(
+    hass: HomeAssistant, supplier: Optional[str], area: str
+) -> Dict[str, str]:
+    """Validate that Strømligning has the supplier in this area, if one is given.
+
+    Args:
+        hass: Home Assistant instance
+        supplier: Supplier ID from the form
+        area: Area code
+
+    Returns:
+        Dictionary of errors
+    """
+    session = async_get_clientsession(hass)
+    try:
+        if supplier and not await validate_supplier(supplier, area, session):
+            return {Config.CONF_STROMLIGNING_SUPPLIER: "invalid_supplier_id"}
+    except PriceFetchError as e:
+        # Every ID is checked again before its tariffs are used
+        _LOGGER.debug("Supplier ID accepted without a check, %s", e)
+    return {}

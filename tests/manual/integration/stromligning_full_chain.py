@@ -9,11 +9,10 @@ This script performs an end-to-end test of the Strømlikning API integration:
 4. Validates and displays the results
 
 Usage:
-    python stromligning_full_chain.py [area] --supplier [supplier]
+    python stromligning_full_chain.py [area]
 
     area: Optional area code (DK1, DK2)
           Defaults to DK1 if not provided
-    supplier: Required grid company ID (e.g. radius_c, rah_c)
 """
 
 import sys
@@ -35,9 +34,6 @@ from custom_components.ge_spot.api.stromligning import StromligningAPI
 from custom_components.ge_spot.const.currencies import Currency
 from custom_components.ge_spot.utils.exchange_service import ExchangeRateService
 
-# Import Config constant
-from custom_components.ge_spot.const.config import Config
-
 # Danish price areas
 DANISH_AREAS = ["DK1", "DK2"]
 
@@ -52,31 +48,18 @@ async def main():
         choices=DANISH_AREAS,
         help="Area code (DK1, DK2)",
     )
-    # Add supplier argument
-    parser.add_argument(
-        "--supplier", required=True, help="Grid company ID (e.g. radius_c, rah_c)"
-    )
     args = parser.parse_args()
 
     area = args.area
-    supplier = args.supplier  # Get supplier from args
 
-    logger.info(
-        f"\n===== Strømlikning API Full Chain Test for {area} with Supplier {supplier} =====\n"
-    )
+    logger.info(f"\n===== Strømlikning API Full Chain Test for {area} =====\n")
 
-    # Create config dictionary using the correct constant
-    config = {Config.CONF_STROMLIGNING_SUPPLIER: supplier}
-
-    # Initialize the API client with config
-    api = StromligningAPI(config=config)
+    # Initialize the API client
+    api = StromligningAPI()
 
     try:
         # Step 1: Fetch raw data
-        logger.info(
-            f"Fetching Strømlikning data for area: {area}, supplier: {supplier}"
-        )
-        # Pass config to fetch_raw_data if needed by underlying methods (though __init__ should handle it now)
+        logger.info(f"Fetching Strømlikning data for area: {area}")
         raw_data = await api.fetch_raw_data(area=area)
         logger.debug(
             f"[Stromligning RAW DATA - {area}] Full raw_data object: {json.dumps(raw_data, indent=2)}"
@@ -262,6 +245,4 @@ async def main():
 
 if __name__ == "__main__":
     logger.info("Starting Strømlikning API full chain test...")
-    # Note: User needs to provide --supplier argument now
-    # Example: python3 tests/manual/integration/stromligning_full_chain.py DK2 --supplier radius_c
     sys.exit(asyncio.run(main()))

@@ -405,7 +405,7 @@ class EntsoeAPI(BasePriceAPI):
 
         # Prepare the final result
         final_result = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
             "api_timezone": SourceTimezone.API_TIMEZONES[Source.ENTSOE],
             "source": Source.ENTSOE,
             "area": area,

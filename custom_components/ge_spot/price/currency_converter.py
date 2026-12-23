@@ -47,6 +47,7 @@ class CurrencyConverter:
         interval_prices: Dict[str, float],  # Prices in source currency/unit
         source_currency: str,
         source_unit: str = EnergyUnit.MWH,  # Assume MWh default if not specified
+        tariffs: Optional[Dict[str, float]] = None,
     ) -> Tuple[Dict[str, float], Dict[str, float], Optional[float], Optional[str]]:
         """Converts interval prices to target currency and display unit.
 
@@ -54,6 +55,8 @@ class CurrencyConverter:
             interval_prices: Dict of {'HH:MM': price} in source currency/unit.
             source_currency: Currency code of source prices (e.g. 'EUR').
             source_unit: Energy unit of source prices (e.g. 'MWh').
+            tariffs: Dict of {'HH:MM': tariffs and tax} in the target currency and
+                display unit. They replace the configured tariff and tax.
 
         Returns:
             Tuple containing:
@@ -82,6 +85,7 @@ class CurrencyConverter:
             self.use_subunit,
         )
 
+        tariffs = tariffs or {}
         converted_prices = {}
         raw_prices = {}  # Store raw prices (currency + unit converted, no VAT/taxes)
         exchange_rate = None
@@ -173,8 +177,8 @@ class CurrencyConverter:
                     target_unit=EnergyUnit.KWH,
                     vat_rate=self.vat_rate if self.include_vat else 0.0,
                     display_unit_multiplier=display_unit_multiplier,
-                    additional_tariff=self.additional_tariff,
-                    energy_tax=self.energy_tax,
+                    additional_tariff=tariffs.get(interval_key, self.additional_tariff),
+                    energy_tax=0.0 if interval_key in tariffs else self.energy_tax,
                     tariff_in_subunit=self.use_subunit,  # Tariff matches display format
                     import_multiplier=self.import_multiplier,
                 )

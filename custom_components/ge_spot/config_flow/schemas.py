@@ -107,22 +107,11 @@ def get_api_keys_schema(area, existing_api_key=None):
 
 
 # Add schema for Stromligning config step
-def get_stromligning_config_schema(existing_supplier=None):
+def get_stromligning_config_schema():
     """Return schema for Stromligning config step."""
-    schema_dict = {}
-    description = (
-        "Required for Strømligning data source. Complete list: "
-        "https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md"
+    return vol.Schema(
+        {vol.Optional(Config.CONF_STROMLIGNING_SUPPLIER): selector.TextSelector()}
     )
-
-    # Create field - required for new setups
-    field = vol.Required(Config.CONF_STROMLIGNING_SUPPLIER, description=description)
-
-    schema_dict[field] = selector.TextSelector(
-        selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
-    )
-
-    return vol.Schema(schema_dict)
 
 
 def get_options_schema(defaults, supported_sources, area):
@@ -261,7 +250,11 @@ def get_options_schema(defaults, supported_sources, area):
         schema[
             vol.Optional(
                 Config.CONF_STROMLIGNING_SUPPLIER,
-                default=defaults.get(Config.CONF_STROMLIGNING_SUPPLIER, ""),
+                # The frontend omits a cleared field, so the default clears the ID
+                default="",
+                description={
+                    "suggested_value": defaults.get(Config.CONF_STROMLIGNING_SUPPLIER)
+                },
             )
         ] = selector.TextSelector(
             selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)

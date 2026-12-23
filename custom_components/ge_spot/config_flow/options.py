@@ -14,6 +14,7 @@ from ..const.time import TimezoneReference
 from ..api import get_sources_for_region
 from ..api import entsoe
 from .schemas import get_options_schema, get_default_values
+from .validators import validate_stromligning_supplier
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +43,12 @@ class GSpotOptionsFlow(OptionsFlow):
         self._errors = {}
 
         if user_input is not None:
+            self._errors = await validate_stromligning_supplier(
+                self.hass, user_input.get(Config.CONF_STROMLIGNING_SUPPLIER), self._area
+            )
+            if self._errors:
+                return await self._show_form(user_input)
+
             try:
                 # Find existing API key from this or other entries
                 existing_api_key = await self._find_existing_api_key(Source.ENTSOE)
@@ -214,7 +221,7 @@ class GSpotOptionsFlow(OptionsFlow):
 
         return await self._show_form()
 
-    async def _show_form(self):
+    async def _show_form(self, user_input=None):
         """Show the options form."""
         try:
             # Get default values from existing data
@@ -228,7 +235,7 @@ class GSpotOptionsFlow(OptionsFlow):
             # Show options form
             return self.async_show_form(
                 step_id="init",
-                data_schema=schema,
+                data_schema=self.add_suggested_values_to_schema(schema, user_input),
                 errors=self._errors,
                 description_placeholders={
                     "data_description": "data_description",

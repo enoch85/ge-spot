@@ -21,6 +21,7 @@ from .utils import (
 )
 from .validators import (
     validate_area_sources,
+    validate_stromligning_supplier,
 )
 from .schemas import (
     get_source_priority_schema,
@@ -227,28 +228,28 @@ class GSpotConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             try:
-                supplier_id = user_input.get(Config.CONF_STROMLIGNING_SUPPLIER)
-                if supplier_id:
-                    self._data[Config.CONF_STROMLIGNING_SUPPLIER] = supplier_id
+                self._errors = await validate_stromligning_supplier(
+                    self.hass,
+                    user_input.get(Config.CONF_STROMLIGNING_SUPPLIER),
+                    self._data[Config.AREA],
+                )
+                if not self._errors:
+                    self._data.update(user_input)
                     return self._create_entry()
-                else:
-                    # Handle case where supplier ID is required but not provided
-                    self._errors[Config.CONF_STROMLIGNING_SUPPLIER] = (
-                        "supplier_id_required"
-                    )
-                    return await self._show_stromligning_config_form()
 
             except Exception as e:
                 _LOGGER.error(f"Error in async_step_stromligning_config: {e}")
                 self._errors["base"] = "unknown"
 
-        return await self._show_stromligning_config_form()
+        return await self._show_stromligning_config_form(user_input)
 
-    async def _show_stromligning_config_form(self):
+    async def _show_stromligning_config_form(self, user_input=None):
         """Show the Stromligning config form."""
         return self.async_show_form(
             step_id="stromligning_config",
-            data_schema=get_stromligning_config_schema(),
+            data_schema=self.add_suggested_values_to_schema(
+                get_stromligning_config_schema(), user_input
+            ),
             errors=self._errors,
             description_placeholders={
                 "data_description": "data_description",

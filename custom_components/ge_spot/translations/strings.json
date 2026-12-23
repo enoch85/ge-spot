@@ -33,12 +33,12 @@
       },
       "stromligning_config": {
         "title": "Strømligning Configuration",
-        "description": "Enter your Strømligning supplier ID",
+        "description": "Add the tariffs of your grid company to the price (optional)",
         "data": {
           "stromligning_supplier": "Strømligning Supplier ID"
         },
         "data_description": {
-          "stromligning_supplier": "Enter your supplier ID (e.g. rah_c). View complete list at: {stromligning_docs_url}"
+          "stromligning_supplier": "Optional. Adds the grid tariff, Energinet's tariffs and the electricity tax to the price of every source, in place of 'Additional Tariff' and 'Energy Tax'. IDs of the grid companies: {stromligning_docs_url}"
         }
       }
     },
@@ -47,7 +47,7 @@
       "error_sources_for_region": "Error retrieving sources for region",
       "api_key_required": "API key is required",
       "invalid_api_key": "Invalid API key. Please check the key or try again later.",
-      "supplier_id_required": "Supplier ID is required for Strømligning",
+      "invalid_supplier_id": "Strømligning has no supplier with this ID in your price area. Check the ID or clear the field.",
       "api_creation_failed": "Failed to create API connection. Please try again.",
       "unknown": "Unexpected error occurred"
     },
@@ -88,7 +88,7 @@
           "timezone_reference": "Choose which timezone to use for displaying prices",
           "entsoe_api_key": "Required for using ENTSO-E as a data source",
           "clear_cache": "Clear the price cache to force a fresh data fetch",
-          "stromligning_supplier": "View complete list at: {stromligning_docs_url}",
+          "stromligning_supplier": "Optional. Adds the grid tariff, Energinet's tariffs and the electricity tax to the price of every source, in place of 'Additional Tariff' and 'Energy Tax'. IDs of the grid companies: {stromligning_docs_url}",
           "export_enabled": "Enable separate sensors for export/feed-in prices (for prosumers selling electricity)",
           "export_multiplier": "Multiplier applied to spot price for export (e.g. 0.1 for 10% of spot price)",
           "export_offset": "Offset added after multiplier (can be negative).\nEnter in same unit as Price Display Format.",
@@ -99,6 +99,7 @@
     "error": {
       "invalid_api_key": "Invalid API key. Please check the key or try again later.",
       "api_creation_failed": "Failed to create API connection. Please try again.",
+      "invalid_supplier_id": "Strømligning has no supplier with this ID in your price area. Check the ID or clear the field.",
       "cache_cleared": "Price cache cleared successfully!",
       "cache_clear_failed": "Failed to clear price cache. Please try again."
     }

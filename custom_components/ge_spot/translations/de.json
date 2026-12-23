@@ -33,12 +33,12 @@
       },
       "stromligning_config": {
         "title": "Strømligning-Konfiguration",
-        "description": "Geben Sie Ihre Strømligning-Anbieter-ID ein",
+        "description": "Tarife Ihres Netzbetreibers zum Preis addieren (optional)",
         "data": {
           "stromligning_supplier": "Strømligning-Anbieter-ID"
         },
         "data_description": {
-          "stromligning_supplier": "Geben Sie Ihre Anbieter-ID ein (z.B. rah_c). Vollständige Liste: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md"
+          "stromligning_supplier": "Optional. Addiert Netztarif, Energinets Tarife und Stromsteuer zum Preis jeder Quelle, anstelle von 'Zusätzliche Gebühren' und 'Energiesteuer'. IDs der Netzbetreiber: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md"
         }
       }
     },
@@ -47,7 +47,7 @@
       "error_sources_for_region": "Fehler beim Abrufen der Quellen für die Region",
       "api_key_required": "API-Schlüssel erforderlich",
       "invalid_api_key": "Ungültiger API-Schlüssel. Bitte überprüfen Sie den Schlüssel oder versuchen Sie es später erneut.",
-      "supplier_id_required": "Anbieter-ID für Strømligning erforderlich",
+      "invalid_supplier_id": "Strømligning hat in Ihrem Preisgebiet keinen Anbieter mit dieser ID. Prüfen Sie die ID oder leeren Sie das Feld.",
       "api_creation_failed": "API-Verbindung konnte nicht hergestellt werden. Bitte versuchen Sie es erneut.",
       "unknown": "Unerwarteter Fehler aufgetreten"
     },
@@ -88,7 +88,7 @@
           "timezone_reference": "Wählen Sie die Zeitzone für die Preisanzeige",
           "entsoe_api_key": "Erforderlich für die Verwendung von ENTSO-E als Datenquelle",
           "clear_cache": "Preis-Cache leeren, um neue Daten abzurufen",
-          "stromligning_supplier": "Vollständige Liste: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md",
+          "stromligning_supplier": "Optional. Addiert Netztarif, Energinets Tarife und Stromsteuer zum Preis jeder Quelle, anstelle von 'Zusätzliche Gebühren' und 'Energiesteuer'. IDs der Netzbetreiber: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md",
           "export_enabled": "Separate Sensoren für Export-/Einspeisepreise aktivieren (für Prosumer, die Strom verkaufen)",
           "export_multiplier": "Multiplikator für Spotpreis bei Export (z.B. 0,1 für 10% des Spotpreises)",
           "export_offset": "Offset nach Multiplikator (kann negativ sein).\nIn derselben Einheit wie Preisanzeigeformat eingeben.",
@@ -99,6 +99,7 @@
     "error": {
       "invalid_api_key": "Ungültiger API-Schlüssel. Bitte überprüfen Sie den Schlüssel oder versuchen Sie es später erneut.",
       "api_creation_failed": "API-Verbindung konnte nicht hergestellt werden. Bitte versuchen Sie es erneut.",
+      "invalid_supplier_id": "Strømligning hat in Ihrem Preisgebiet keinen Anbieter mit dieser ID. Prüfen Sie die ID oder leeren Sie das Feld.",
       "cache_cleared": "Preis-Cache erfolgreich geleert!",
       "cache_clear_failed": "Preis-Cache konnte nicht geleert werden. Bitte versuchen Sie es erneut."
     }
