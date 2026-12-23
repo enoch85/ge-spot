@@ -20,7 +20,10 @@ from freezegun import freeze_time
 from custom_components.ge_spot.api.comed import ComedAPI
 from custom_components.ge_spot.api.parsers.comed_parser import ComedParser
 from custom_components.ge_spot.const.api import ComEd
+from custom_components.ge_spot.const.currencies import Currency
+from custom_components.ge_spot.const.display import DisplayUnit
 from custom_components.ge_spot.const.energy import EnergyUnit
+from custom_components.ge_spot.price.currency_converter import CurrencyConverter
 
 
 async def test_comed_fetch_raw_data_declares_kwh_source_unit():
@@ -66,3 +69,24 @@ def test_current_hour_average_is_available_in_each_quarter(minute):
         )
     key = timestamp.replace(minute=minute).isoformat()
     assert result["interval_raw"] == {key: 3.1}
+
+
+@pytest.mark.parametrize(
+    "currency,display_unit,expected",
+    [
+        (Currency.CENTS, DisplayUnit.CENTS, 2.0),
+        (Currency.USD, DisplayUnit.DECIMAL, 2.0),
+        (Currency.USD, DisplayUnit.CENTS, 150.5),
+    ],
+)
+async def test_prices_in_cents_stay_in_cents(
+    currency: str, display_unit: str, expected: float
+) -> None:
+    """ComEd's currency is the subunit already, for the price and the tariff."""
+    converter = CurrencyConverter(
+        MagicMock(), currency, display_unit, True, 0.0, additional_tariff=0.5
+    )
+    prices, _, _, _ = await converter.convert_interval_prices(
+        {"12:00": 1.5}, currency, EnergyUnit.KWH
+    )
+    assert prices["12:00"] == pytest.approx(expected)

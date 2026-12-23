@@ -3,10 +3,11 @@
 import logging
 from typing import Dict, Optional, Tuple
 
+from ..const.currencies import CurrencyInfo
 from ..const.energy import EnergyUnit
 from ..const.display import DisplayUnit
 from ..utils.exchange_service import ExchangeRateService
-from ..utils.unit_conversion import convert_energy_price, get_display_unit_multiplier
+from ..utils.unit_conversion import convert_energy_price
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -133,7 +134,9 @@ class CurrencyConverter:
 
         # Determine display unit multiplier (e.g. cents/øre if requested)
         display_unit_multiplier = (
-            get_display_unit_multiplier(self.display_unit) if self.use_subunit else 1
+            CurrencyInfo.SUBUNIT_MULTIPLIER[self.target_currency]
+            if self.use_subunit
+            else 1
         )
 
         for interval_key, price in interval_prices.items():
