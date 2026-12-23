@@ -317,27 +317,3 @@ class SourceInfo:
                 return source
 
         return None
-
-    @classmethod
-    def get_sources_for_area(cls, area: str) -> list:
-        """Get all sources that support a specific area.
-
-        Args:
-            area: Area code
-
-        Returns:
-            List of sources that support the area
-        """
-        return cls.AREA_RECOMMENDED_SOURCES.get(area, [])
-
-    @classmethod
-    def get_areas_for_source(cls, source: str) -> list:
-        """Get all areas supported by a specific source.
-
-        Args:
-            source: Source identifier
-
-        Returns:
-            List of areas supported by the source
-        """
-        return cls.SOURCE_AREAS.get(source, [])

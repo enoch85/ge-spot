@@ -15,14 +15,13 @@ from .network import Network, ContentType
 from .time import (
     TimeFormat,
     TimeInterval,
-    PeriodType,
     DSTTransitionType,
     TimezoneConstants,
     TimezoneReference,
 )
 from .sensors import SensorType
 from .attributes import Attributes
-from .errors import ErrorMessages, Errors
+from .errors import Errors
 from .api import EntsoE, Nordpool, Omie, Stromligning, ECB, SourceTimezone
 
 __all__ = [
@@ -44,13 +43,11 @@ __all__ = [
     "ContentType",
     "TimeFormat",
     "TimeInterval",
-    "PeriodType",
     "DSTTransitionType",
     "TimezoneConstants",
     "TimezoneReference",
     "SensorType",
     "Attributes",
-    "ErrorMessages",
     "Errors",
     "EntsoE",
     "Nordpool",

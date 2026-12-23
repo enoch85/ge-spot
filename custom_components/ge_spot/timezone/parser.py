@@ -3,11 +3,11 @@
 import logging
 import re
 from datetime import datetime
-from typing import Optional, Union
+from typing import Union
 
 from homeassistant.util import dt as dt_util
 
-from .source_tz import get_timezone_object, get_source_timezone
+from .timezone_utils import get_timezone_object, get_source_timezone
 from ..const.time import TimezoneConstants
 from ..const.sources import Source
 from ..const.api import SourceTimezone
@@ -213,15 +213,3 @@ class TimestampParser:
         error_msg = f"Failed to parse timestamp: {timestamp_str} with timezone {source_timezone}"
         _LOGGER.error(error_msg)
         raise ValueError(error_msg)
-
-    def parse_safely(
-        self, timestamp_str: Union[str, datetime], source_timezone: str
-    ) -> Optional[datetime]:
-        """Parse timestamp with error handling."""
-        try:
-            return self.parse(timestamp_str, source_timezone)
-        except Exception as e:
-            _LOGGER.error(
-                f"Failed to parse timestamp {timestamp_str} with {source_timezone}: {e}"
-            )
-            return None

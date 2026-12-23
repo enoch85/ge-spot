@@ -40,10 +40,6 @@ from ..api.stromligning import StromligningAPI
 
 _LOGGER = logging.getLogger(__name__)
 
-# Validation result constants for clarity
-AUTH_ERROR = True  # Validation failed due to authentication (no retry)
-NOT_AUTH_ERROR = False  # Validation failed for other reasons (will retry)
-
 # Rate Limiting Lock
 _FETCH_LOCK = asyncio.Lock()
 _LAST_FETCH_TIME = {}  # Dictionary to store last fetch time per area
@@ -257,12 +253,6 @@ class UnifiedPriceManager:
                 if last_fail is not None and now < self._source_retry_at(last_fail)
             ]
         )
-
-    def get_enabled_sources(self) -> List[str]:
-        """Get list of currently enabled source names."""
-        all_sources = [cls.SOURCE_TYPE for cls in self._api_classes]
-        disabled = self.get_disabled_sources()
-        return sorted([s for s in all_sources if s not in disabled])
 
     def get_failed_source_details(self) -> List[Dict[str, Any]]:
         """Get detailed information about failed sources.
@@ -913,7 +903,6 @@ class UnifiedPriceManager:
 
                 # Check data completeness with interval count validation
                 from ..const.time import TimeInterval
-                from ..timezone.dst_handler import DSTHandler
 
                 today_prices = (
                     processed_data.today_interval_prices if processed_data else {}
@@ -2117,15 +2106,6 @@ class UnifiedPriceCoordinator(DataUpdateCoordinator):
                     )
                     minimal_data._error = f"Coordinator update error and failed to generate empty result: {e}"
                     return minimal_data
-
-    async def force_update(self):
-        """Force an update regardless of schedule and rate limits."""
-        _LOGGER.info(f"Forcing update for area {self.area}")
-        # Call manager's fetch with force=True
-        await self.price_manager.fetch_data(force=True)
-        # Trigger HA state update
-        await self.async_request_refresh()
-        _LOGGER.debug(f"Force update complete for area {self.area}")
 
     async def clear_cache(self, target_date: Optional[date] = None):
         """Clear the price cache and force immediate refresh with fresh data."""

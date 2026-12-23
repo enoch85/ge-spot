@@ -159,20 +159,6 @@ class NordpoolParser(BasePriceParser):
             "source_unit": EnergyUnit.MWH,  # Added source unit
         }
 
-    def parse_interval_prices(self, data: Dict[str, Any], area: str) -> Dict[str, Any]:
-        """Parse interval prices from Nordpool data."""
-        _LOGGER.warning("[NordpoolParser] parse_interval_prices might be outdated.")
-        parsed_data = self.parse({"raw_data": data, "area": area})  # Simulate input
-        return parsed_data.get("interval_raw", {})
-
-    def parse_tomorrow_prices(
-        self, data: Dict[str, Any], area: str
-    ) -> Dict[str, float]:
-        """Parse tomorrow's interval prices from Nordpool data."""
-        _LOGGER.warning("[NordpoolParser] parse_tomorrow_prices might be outdated.")
-        parsed_data = self.parse({"raw_data": data, "area": area})  # Simulate input
-        return parsed_data.get("interval_raw", {})
-
     def validate(self, data: Dict[str, Any]) -> bool:
         """Validate the structure and content of the parsed data."""
         # Add detailed log

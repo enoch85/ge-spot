@@ -26,10 +26,3 @@ class UpdateInterval:
         {"value": THIRTY_MINUTES, "label": "30 minutes"},
         {"value": HOUR, "label": "1 hour"},
     ]
-
-    # For selectors in configurations
-    OPTIONS_DICT = {
-        FIFTEEN_MINUTES: "15 minutes",
-        THIRTY_MINUTES: "30 minutes",
-        HOUR: "1 hour",
-    }

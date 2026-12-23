@@ -394,7 +394,7 @@ custom_components/ge_spot/
 ├── sensor/               # Home Assistant entities
 ├── timezone/             # DST-aware interval handling
 ├── const/                # Configuration constants
-└── utils/                # Exchange rates, validation
+└── utils/                # Exchange rates, cache, rate limits
 ```
 
 ### Adding a New Source
@@ -561,9 +561,6 @@ flowchart TD
         
         CacheGet --> FromDict["IntervalPriceData.from_cache_dict()<br/>(reconstruct with tz_service)"]
         FromDict --> ComputeProps["Properties compute automatically:<br/>• data_validity<br/>• statistics<br/>• current_price"]
-        
-        CacheCleanup["cleanup()"] --> FindExpired["Find expired entries<br/>(TTL-based)"]
-        FindExpired --> DeleteExpired["Delete expired files"]
     end
     
     subgraph RateLimiter["Rate Limiter"]

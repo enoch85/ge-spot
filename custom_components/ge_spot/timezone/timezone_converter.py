@@ -311,37 +311,3 @@ class TimezoneConverter:
             f"Split prices into today ({len(today_prices)} intervals) and tomorrow ({len(tomorrow_prices)} intervals)"
         )
         return today_prices, tomorrow_prices
-
-    def normalize_today_and_tomorrow_prices(
-        self,
-        today_prices_raw: Optional[Dict[str, Any]],
-        tomorrow_prices_raw: Optional[Dict[str, Any]],
-        source_timezone_str: Optional[str] = None,
-    ) -> tuple[Dict[str, Any], Dict[str, Any]]:
-        """Normalizes timestamps for both today's and tomorrow's raw prices."""
-
-        final_today_prices = {}
-        final_tomorrow_prices = {}
-
-        if today_prices_raw:
-            _LOGGER.debug("Normalizing today's prices...")
-            final_today_prices = self.normalize_interval_prices(
-                today_prices_raw, source_timezone_str
-            )
-
-        if tomorrow_prices_raw:
-            _LOGGER.debug("Normalizing tomorrow's prices...")
-            final_tomorrow_prices = self.normalize_interval_prices(
-                tomorrow_prices_raw, source_timezone_str
-            )
-
-        return final_today_prices, final_tomorrow_prices
-
-
-# Example usage (would be in DataProcessor):
-# tz_converter = TimezoneConverter(self._tz_service)
-# final_today, final_tomorrow = tz_converter.normalize_today_and_tomorrow_prices(
-#     raw_data.get("today_interval_prices"), # Assuming raw data structure
-#     raw_data.get("tomorrow_interval_prices_raw"), # Assuming raw data structure
-#     raw_data.get("api_timezone")
-# )

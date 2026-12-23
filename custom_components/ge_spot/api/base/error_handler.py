@@ -299,18 +299,3 @@ class ErrorHandler:
         raise RuntimeError(
             f"Unexpected error in {self.source_type} API call: all retries failed but no error was captured."
         )
-
-    def get_error_stats(self) -> Dict[str, Any]:
-        """Get error statistics.
-
-        Returns:
-            Dictionary with error statistics
-        """
-        return {
-            "source_type": self.source_type,
-            "error_counts": self.error_counts,
-            "last_error_time": {
-                k: v.isoformat() for k, v in self.last_error_time.items()
-            },
-            "backoff_index": self.backoff_index,
-        }

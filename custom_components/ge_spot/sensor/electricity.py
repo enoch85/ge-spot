@@ -24,7 +24,6 @@ from .price import (
 
 from ..const.attributes import Attributes
 from ..const.defaults import Defaults
-from ..const.display import DisplayUnit
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,13 +70,6 @@ async def async_setup_entry(
     }
 
     entities = []
-
-    # Get specific settings used by some sensors directly (already present)
-    vat = options.get(Config.VAT, 0) / 100  # Convert from percentage to decimal
-    include_vat = options.get(Config.INCLUDE_VAT, False)
-    price_in_cents = (
-        display_unit_setting == DisplayUnit.CENTS
-    )  # Use resolved display_unit_setting
 
     # Create sensor entities (passing the populated config_data)
 

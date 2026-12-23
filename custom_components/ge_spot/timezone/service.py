@@ -18,7 +18,7 @@ from .timezone_converter import TimezoneConverter
 from .dst_handler import DSTHandler, get_day_hours
 from .interval_calculator import IntervalCalculator
 from .parser import TimestampParser
-from .timezone_utils import get_source_timezone, get_timezone_object
+from .timezone_utils import get_timezone_object
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -115,36 +115,6 @@ class TimezoneService:
             + f"HA TZ: {self.ha_timezone}, Target TZ: {self.target_timezone}, "
             + f"Reference Mode: {self.timezone_reference}"
         )
-
-    def extract_source_timezone(
-        self, api_data: Dict[str, Any], source_type: str
-    ) -> str:
-        """Extract timezone from API data or fall back to constants.
-
-        Args:
-            api_data: The raw API response data
-            source_type: The API source identifier
-
-        Returns:
-            Timezone string (e.g. 'Europe/Oslo')
-        """
-        # Try to get from response metadata
-        if isinstance(api_data, dict):
-            for key in TimezoneConstants.METADATA_KEYS:
-                if key in api_data and api_data[key]:
-                    tz = api_data[key]
-                    _LOGGER.debug(f"Using timezone from API data ({key}): {tz}")
-                    return tz
-
-        # Fall back to constants - this should always work since we define constants for all sources
-        tz = get_source_timezone(source_type)
-        if not tz or tz == TimezoneConstants.DEFAULT_FALLBACK:
-            error_msg = f"Failed to determine source timezone for {source_type}"
-            _LOGGER.error(error_msg)
-            raise ValueError(error_msg)
-
-        _LOGGER.debug(f"Using timezone from constants for {source_type}: {tz}")
-        return tz
 
     def parse_timestamp(self, timestamp_str, source_timezone):
         """Parse timestamp string using the timestamp parser.

@@ -9,12 +9,10 @@ class TimezoneName:
     # Standard timezone identifiers
     UTC = "Etc/UTC"
     EUROPE_COPENHAGEN = "Europe/Copenhagen"
-    EUROPE_PARIS = "Europe/Paris"
     EUROPE_MADRID = "Europe/Madrid"
     EUROPE_OSLO = "Europe/Oslo"
     EUROPE_BERLIN = "Europe/Berlin"
     EUROPE_LISBON = "Europe/Lisbon"
-    AUSTRALIA_SYDNEY = "Australia/Sydney"
     AMERICA_CHICAGO = "America/Chicago"
 
     # Mapping of common names to IANA names
@@ -52,7 +50,6 @@ class TimeInterval:
 
     HOURLY = "PT60M"
     QUARTER_HOURLY = "PT15M"
-    DAILY = "P1D"
 
     DEFAULT = QUARTER_HOURLY
 
@@ -149,19 +146,8 @@ class TimeInterval:
 class TimeFormat:
     """Time format constants."""
 
-    HOUR_ONLY = "%H:00"
-    HOUR_MINUTE = "%H:%M"
     DATE_ONLY = "%Y-%m-%d"
-    DATE_HOUR = "%Y-%m-%dT%H%M%S"
     ENTSOE_DATE_HOUR = "%Y%m%d%H%M"
-
-
-class PeriodType:
-    """Period types for price data."""
-
-    TODAY = "today"
-    TOMORROW = "tomorrow"
-    OTHER = "other"
 
 
 class DSTTransitionType:
@@ -179,26 +165,9 @@ class TimezoneConstants:
         "INVALID_TIMEZONE"  # Use an invalid value to force explicit error
     )
 
-    # API metadata keys that might contain timezone information
-    METADATA_KEYS = ["timezone", "time_zone", "api_timezone", "timeZone"]
-
-    # Timezone conversion options
-    CONVERSION_OPTIONS = {
-        "replace_only": False,  # When True, only replace timezone without conversion
-        "preserve_dst": True,  # Preserve DST information during conversion
-        "fallback_to_utc": False,  # Do NOT use UTC as fallback if timezone not found
-    }
-
-    # DST handling options
-    DST_OPTIONS = {
-        "spring_forward_skip": True,  # Skip non-existent hours during spring forward
-        "fall_back_first": True,  # Use first occurrence during ambiguous fall back hours
-    }
-
 
 class ValidationRetry:
     """Constants for background validation retry logic."""
 
     # Daily retry timing (seconds)
     MAX_RANDOM_DELAY_SECONDS = 3600  # Random delay up to 1 hour within retry window
-    RETRY_CHECK_INTERVAL_SECONDS = 1800  # Check every 30 minutes if should retry

@@ -454,45 +454,6 @@ class CacheManager:
             _LOGGER.info("Cleared all cache entries.")
             return True  # Assume clear() succeeded if no exception
 
-    def cleanup(self) -> None:
-        """Clean up expired cache entries."""
-        # Delegate to AdvancedCache's internal cleanup/eviction logic
-        self._price_cache._evict_if_needed()
-        _LOGGER.debug("Cache cleanup triggered.")
-
-    def update_cache(self, price_data: IntervalPriceData):
-        """Update the cache with IntervalPriceData.
-
-        Args:
-            price_data: IntervalPriceData instance to cache
-        """
-        if not price_data or not isinstance(price_data, IntervalPriceData):
-            _LOGGER.warning("Attempted to update cache with invalid data.")
-            return
-
-        area = price_data.area
-        source = price_data.source
-
-        if not area or not source:
-            _LOGGER.warning(
-                "Cannot update cache: Area or Source missing in price data."
-            )
-            return
-
-        # Determine target date from fetched_at or use today
-        target_date = dt_util.now().date()
-        if price_data.fetched_at:
-            try:
-                ts = dt_util.parse_datetime(price_data.fetched_at)
-                if ts:
-                    target_date = ts.date()
-            except Exception as e:
-                _LOGGER.warning(f"Error parsing fetched_at, using today: {e}")
-
-        _LOGGER.debug(f"Updating cache for {area}/{source}/{target_date.isoformat()}")
-
-        self.store(area=area, source=source, data=price_data, target_date=target_date)
-
     def get_cache_stats(self) -> Dict[str, Any]:
         """Get statistics about the cache."""
         return self._price_cache.get_info()
