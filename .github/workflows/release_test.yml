@@ -4,12 +4,6 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - 'custom_components/**'
-      - '.github/workflows/**'
-      - 'requirements.txt'
-      - 'tests/**'
-      - 'scripts/release/**'
 
 permissions:
   contents: read
