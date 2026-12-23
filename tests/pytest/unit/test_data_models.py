@@ -2,6 +2,7 @@
 
 import pytest
 from datetime import datetime
+from typing import Dict
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
@@ -221,6 +222,29 @@ class TestComputedProperties:
         data = IntervalPriceData(_tz_service=mock_timezone_service)
 
         assert data.current_interval_key == "14:15"
+
+    def test_next_price_at_midnight_is_never_todays(
+        self,
+        sample_today_prices: Dict[str, float],
+        sample_tomorrow_prices: Dict[str, float],
+        mock_timezone_service: Mock,
+    ) -> None:
+        """Test the last interval of a complete day looks at tomorrow."""
+        mock_timezone_service.get_next_interval_key.return_value = "00:00"
+        data = IntervalPriceData(
+            today_interval_prices=sample_today_prices,
+            tomorrow_interval_prices=sample_tomorrow_prices,
+            export_enabled=True,
+            export_today_prices=sample_today_prices,
+            export_tomorrow_prices=sample_tomorrow_prices,
+            _tz_service=mock_timezone_service,
+        )
+        assert data.next_interval_price == sample_tomorrow_prices["00:00"]
+        assert data.export_next_interval_price == sample_tomorrow_prices["00:00"]
+
+        data.tomorrow_interval_prices = data.export_tomorrow_prices = {}
+        assert data.next_interval_price is None
+        assert data.export_next_interval_price is None
 
     def test_next_interval_key_property(self, mock_timezone_service):
         """Test next_interval_key property."""

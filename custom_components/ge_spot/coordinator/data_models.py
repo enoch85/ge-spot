@@ -294,6 +294,13 @@ class IntervalPriceData:
             _LOGGER.error(f"Error getting current_raw_price: {e}", exc_info=True)
             return None
 
+    def _get_next_price(
+        self, today: Dict[str, float], tomorrow: Dict[str, float]
+    ) -> Optional[float]:
+        """Get the price of the next interval; at midnight that is tomorrow's first."""
+        next_key = self._tz_service.get_next_interval_key()
+        return (tomorrow if next_key == "00:00" else today).get(next_key)
+
     @property
     def next_interval_price(self) -> Optional[float]:
         """Get next interval price.
@@ -308,12 +315,9 @@ class IntervalPriceData:
             return None
 
         try:
-            next_key = self._tz_service.get_next_interval_key()
-            # Check today first, then tomorrow
-            price = self.today_interval_prices.get(next_key)
-            if price is None:
-                price = self.tomorrow_interval_prices.get(next_key)
-            return price
+            return self._get_next_price(
+                self.today_interval_prices, self.tomorrow_interval_prices
+            )
         except Exception as e:
             _LOGGER.error(f"Error getting next_interval_price: {e}", exc_info=True)
             return None
@@ -400,11 +404,9 @@ class IntervalPriceData:
             return None
 
         try:
-            next_key = self._tz_service.get_next_interval_key()
-            price = self.export_today_prices.get(next_key)
-            if price is None:
-                price = self.export_tomorrow_prices.get(next_key)
-            return price
+            return self._get_next_price(
+                self.export_today_prices, self.export_tomorrow_prices
+            )
         except Exception as e:
             _LOGGER.error(
                 f"Error getting export_next_interval_price: {e}", exc_info=True
