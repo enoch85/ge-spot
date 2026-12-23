@@ -75,8 +75,6 @@ class RateLimiter:
             # Use specified min_interval or fall back to default for backoff calculation
             if min_interval is None:
                 if source:
-                    from ..const.intervals import SourceIntervals
-
                     min_interval = SourceIntervals.get_interval(source)
                 else:
                     min_interval = Network.Defaults.MIN_UPDATE_INTERVAL_MINUTES
