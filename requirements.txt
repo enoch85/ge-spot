@@ -1,11 +1,8 @@
 # Development and CI dependencies, pinned so Dependabot can bump them.
 # Runtime requirements live in custom_components/ge_spot/manifest.json.
-# homeassistant brings aiohttp and voluptuous at the exact versions it supports.
 #
-# pytest-homeassistant-custom-component pins an exact homeassistant release, so
-# Dependabot bumps both as one group (see .github/dependabot.yml).
-homeassistant==2026.10.4
-pytest-homeassistant-custom-component==0.13.375
+# pytest-homeassistant pins the homeassistant release it was built from. The
+# bluetooth extra also pins the habluetooth its fixtures patch in every test.
+pytest-homeassistant[bluetooth]==2026.12.3
 aiofiles==25.1.0
 pytz==2026.6
-freezegun==1.5.5

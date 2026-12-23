@@ -4,7 +4,7 @@
 import asyncio
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 from custom_components.ge_spot.sensor.base import BaseElectricityPriceSensor
 from custom_components.ge_spot.coordinator.data_models import IntervalPriceData
 from custom_components.ge_spot.timezone.service import TimezoneService
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 from freezegun import freeze_time
 from homeassistant.util import dt as dt_util
 
