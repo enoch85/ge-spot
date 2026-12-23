@@ -6,6 +6,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import AbortFlow, FlowResult
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from ..const import DOMAIN
 from ..const.config import Config
@@ -187,7 +188,9 @@ class GSpotConfigFlow(ConfigFlow, domain=DOMAIN):
                 entsoe_key = user_input.get(f"{Source.ENTSOE}_api_key")
                 if entsoe_key:
                     valid_key = await entsoe.validate_api_key(
-                        entsoe_key, self._data.get(Config.AREA)
+                        entsoe_key,
+                        self._data.get(Config.AREA),
+                        async_get_clientsession(self.hass),
                     )
 
                     if valid_key:
