@@ -92,14 +92,11 @@ class EntsoeAPI(BasePriceAPI):
         """
         api_key = self.config.get(Config.API_KEY) or self.config.get("api_key")
         if not api_key:
-            _LOGGER.error(
-                "No API key provided for %s. To fix: Settings → Devices & Services → "
-                "Global Electricity Spot Prices → Configure → add your API key. "
-                "Config keys available: %s",
-                self.source_type,
-                list(self.config.keys()),
+            raise ValueError(
+                f"No API key provided for {self.source_type}. To fix: Settings → "
+                "Devices & Services → Global Electricity Spot Prices → Configure → "
+                "add your API key."
             )
-            raise ValueError(f"No API key provided for {self.source_type}")
 
         # Map area code to ENTSO-E area code. Area codes are canonical and some
         # keys are mixed-case (e.g. "IT-North", "IT-Centre-South"), so do NOT
@@ -235,16 +232,9 @@ class EntsoeAPI(BasePriceAPI):
                     # Explicitly check for the error dictionary format first
                     if isinstance(response, dict) and response.get("error"):
                         status_code = response.get("status_code")
-                        message = response.get("message", "Unknown API error")
                         if status_code == 401:
-                            # Auth failure is actionable by the user — log at ERROR
-                            # and raise so the caller surfaces it.
-                            _LOGGER.error(
-                                f"ENTSO-E API authentication failed (401 Unauthorized) "
-                                f"for area {area}. Check your API key."
-                            )
                             raise ValueError(
-                                f"ENTSO-E API authentication failed (401 Unauthorized). Check your API key. Message: {message}"
+                                "ENTSO-E API authentication failed (401 Unauthorized). Check your API key."
                             )
                         # Other HTTP errors (e.g. transient 503s during an ENTSO-E
                         # outage) are retried and handled by the fallback path; the
@@ -267,9 +257,6 @@ class EntsoeAPI(BasePriceAPI):
                     if isinstance(response, str):
                         # Check for specific error strings in text/xml response (redundant for 401 now, but good practice)
                         if "Not authorized" in response:
-                            _LOGGER.error(
-                                "ENTSO-E API authentication failed: 'Not authorized' string found in response."
-                            )
                             raise ValueError(
                                 "ENTSO-E API authentication failed: 'Not authorized' string found."
                             )
@@ -312,15 +299,8 @@ class EntsoeAPI(BasePriceAPI):
                         f"ENTSO-E request timed out for doc_type={doc_type}, range={period_start}-{period_end}"
                     )
                     continue  # Go to next doc_type/date_range
-                except ValueError as e:
-                    # Catch specific ValueErrors raised above (like auth error) or potentially from parsing
-                    _LOGGER.error(
-                        f"ValueError during ENTSO-E fetch processing for doc_type={doc_type}: {e}"
-                    )
-                    if "authentication failed" in str(e):
-                        raise e  # Re-raise auth error to be caught by caller (validate_api_key or error_handler)
-                    # For other ValueErrors, treat as failure for this attempt and continue
-                    continue
+                except ValueError:
+                    raise  # A rejected API key, which the caller reports
                 except Exception as e:
                     # Catch other unexpected exceptions during fetch/processing for this attempt
                     _LOGGER.error(
