@@ -5,9 +5,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
-from .dst_handler import DSTHandler
 from ..const.time import (
-    DSTTransitionType,
     TimezoneReference,
     TimeInterval,
 )
@@ -34,7 +32,6 @@ class IntervalCalculator:
         self.area_timezone = area_timezone
         # Store timezone reference mode
         self.timezone_reference = timezone_reference
-        self.dst_handler = DSTHandler(self.timezone)
 
     def _round_to_interval(self, dt: datetime) -> datetime:
         """Round datetime to nearest interval boundary.
@@ -46,11 +43,37 @@ class IntervalCalculator:
         minute = (dt.minute // interval_minutes) * interval_minutes
         return dt.replace(minute=minute, second=0, microsecond=0)
 
+    def _differs_from_area_time(self, local_time: datetime) -> bool:
+        """Check if the area's clock shows another time than the given one."""
+        return (
+            self.area_timezone is not None
+            and local_time.astimezone(self.area_timezone).utcoffset()
+            != local_time.utcoffset()
+        )
+
+    def get_key(self, local_time: datetime) -> str:
+        """Get the key that the price of an interval is stored and looked up with.
+
+        Args:
+            local_time: Start of the interval in the timezone of the keys
+
+        Returns:
+            Key in format HH:MM. When the clocks go back, one hour comes twice: the
+            keys of its first pass end in "_1" and those of the second in "_2". With
+            Home Assistant Time they do not if the area's clock shows another time
+            in the first pass.
+        """
+        key = f"{local_time.hour:02d}:{local_time.minute:02d}"
+        first, second = (local_time.replace(fold=fold) for fold in (0, 1))
+        comes_twice = first.utcoffset() != second.utcoffset()
+        if comes_twice and not self._differs_from_area_time(first):
+            key += f"_{local_time.fold + 1}"
+        return key
+
     def get_current_interval_key(self) -> str:
-        """Get the current interval formatted as HH:MM."""
+        """Get the key of the current interval, see get_key."""
         # Get current time in the specified timezone
         now = dt_util.now(self.timezone)
-        now_display = now  # Initialize now_display with a default value
 
         _LOGGER.debug(
             f"IntervalCalculator input: timezone={self.timezone}, system_timezone={self.system_timezone}, area_timezone={self.area_timezone}, timezone_reference={self.timezone_reference}"
@@ -58,7 +81,7 @@ class IntervalCalculator:
 
         # If using Home Assistant Time mode, we need to compensate for timezone differences
         if self.timezone_reference == TimezoneReference.HOME_ASSISTANT:
-            if self.area_timezone and self.area_timezone != self.system_timezone:
+            if self._differs_from_area_time(now):
                 # Get the current time in both timezones to calculate the correct offset
                 now_system = datetime.now(self.system_timezone)
                 now_area = datetime.now(self.area_timezone)
@@ -89,137 +112,14 @@ class IntervalCalculator:
                 )
                 return interval_key
 
-        # If area timezone is provided and using Local Area Time mode, use it for determining the current interval
-        elif (
-            self.timezone_reference == TimezoneReference.LOCAL_AREA
-            and self.area_timezone
-        ):
-            # Use astimezone to properly convert the time to the area timezone
-            now_display = now.astimezone(self.area_timezone)
-            _LOGGER.debug(
-                f"IntervalCalculator using area_timezone: now_display={now_display}, area_timezone={self.area_timezone}"
-            )
-        else:
-            # Otherwise use system timezone for display
-            now_display = now.astimezone(self.system_timezone)
-            _LOGGER.debug(
-                f"IntervalCalculator using system_timezone: now_display={now_display}, system_timezone={self.system_timezone}"
-            )
-
-        # Round to interval boundary
-        rounded = self._round_to_interval(now_display)
-
-        # Check for DST transition
-        is_transition, transition_type = self.dst_handler.is_dst_transition_day(now)
-
-        _LOGGER.debug(
-            f"IntervalCalculator DST: is_transition={is_transition}, transition_type={transition_type}, now={now}"
-        )
-
-        # Special handling for fall back transition during the ambiguous hour
-        if (
-            is_transition
-            and transition_type == DSTTransitionType.FALL_BACK
-            and now.hour == 2
-        ):
-            # Check if we're in the first or second occurrence of 2:00
-            dst_offset = now.dst().total_seconds()
-
-            if dst_offset > 0:
-                # First time through 2:00 (still on DST)
-                _LOGGER.debug(
-                    "Current interval during fall back DST transition: first 02:XX"
-                )
-                return f"02:{rounded.minute:02d}"
-            else:
-                # Second time through 2:00 (DST ended)
-                _LOGGER.debug(
-                    "Current interval during fall back DST transition: second 02:XX (03:XX)"
-                )
-                return f"03:{rounded.minute:02d}"
-
-        # Normal case - use the current interval in the appropriate timezone
-        interval_key = f"{rounded.hour:02d}:{rounded.minute:02d}"
-        display_tz = self.area_timezone if self.area_timezone else self.system_timezone
-        _LOGGER.debug(
-            f"IntervalCalculator result: interval_key={interval_key}, rounded={rounded}, display_tz={display_tz}"
-        )
-        return interval_key
+        return self.get_interval_key_for_datetime(now)
 
     def get_next_interval_key(self) -> str:
-        """Get the next interval formatted as HH:MM."""
-        # Get current time in the specified timezone
-        now = dt_util.now(self.timezone)
-        now_display = now  # Initialize now_display with a default value
-
-        _LOGGER.debug(
-            f"IntervalCalculator input: timezone={self.timezone}, system_timezone={self.system_timezone}, area_timezone={self.area_timezone}, timezone_reference={self.timezone_reference}"
+        """Get the key of the next interval, see get_key."""
+        # In UTC, because the local time skips or repeats an hour when the clocks change
+        return self.get_interval_key_for_datetime(
+            dt_util.utcnow() + timedelta(minutes=TimeInterval.get_interval_minutes())
         )
-
-        # If area timezone is provided, use it for determining the next interval
-        if self.area_timezone:
-            now_display = now.astimezone(self.area_timezone)
-            _LOGGER.debug(
-                f"IntervalCalculator using area_timezone: now_display={now_display}, area_timezone={self.area_timezone}"
-            )
-        else:
-            # Otherwise use system timezone for display
-            now_display = now.astimezone(self.system_timezone)
-            _LOGGER.debug(
-                f"IntervalCalculator using system_timezone: now_display={now_display}, system_timezone={self.system_timezone}"
-            )
-
-        # Round to current interval and calculate next
-        rounded = self._round_to_interval(now_display)
-        interval_minutes = TimeInterval.get_interval_minutes()
-        next_interval = rounded + timedelta(minutes=interval_minutes)
-
-        # Check for DST transition
-        is_transition, transition_type = self.dst_handler.is_dst_transition_day(now)
-
-        _LOGGER.debug(
-            f"IntervalCalculator DST: is_transition={is_transition}, transition_type={transition_type}, now={now}"
-        )
-
-        # Special handling for DST transitions
-        if is_transition:
-            if (
-                transition_type == DSTTransitionType.SPRING_FORWARD
-                and now_display.hour == 1
-            ):
-                # Check if next interval would fall in the skipped hour (2:XX)
-                if next_interval.hour == 2:
-                    # Skip to 3:00
-                    _LOGGER.debug(
-                        "Next interval during spring forward: skipping from 01:XX to 03:00"
-                    )
-                    return "03:00"
-            elif (
-                transition_type == DSTTransitionType.FALL_BACK and now_display.hour == 2
-            ):
-                # Check if we're in the first occurrence of 2:XX
-                dst_offset = now.dst().total_seconds()
-                if dst_offset > 0:
-                    # First time through 2:XX, next moves forward normally
-                    _LOGGER.debug(
-                        "Next interval during fall back first 02:XX: moving forward normally"
-                    )
-                    return f"{next_interval.hour:02d}:{next_interval.minute:02d}"
-                else:
-                    # Second time through 2:XX, next is normal 3:XX
-                    _LOGGER.debug(
-                        "Next interval during fall back second 02:XX: normal next interval"
-                    )
-                    return f"{next_interval.hour:02d}:{next_interval.minute:02d}"
-
-        # Log next interval determination for debugging
-        next_interval_key = f"{next_interval.hour:02d}:{next_interval.minute:02d}"
-        _LOGGER.debug(
-            f"IntervalCalculator result: next_interval_key={next_interval_key}, next_interval={next_interval}"
-        )
-
-        # Normal case
-        return next_interval_key
 
     def get_interval_key_for_datetime(self, dt: datetime) -> str:
         """Get the interval key for a specific datetime.
@@ -228,7 +128,7 @@ class IntervalCalculator:
             dt: Datetime to get interval key for
 
         Returns:
-            Interval key in format HH:MM
+            Interval key, see get_key
         """
         # Convert to target timezone
         target_dt = dt
@@ -257,7 +157,7 @@ class IntervalCalculator:
         rounded = self._round_to_interval(target_dt)
 
         # Generate the interval key
-        interval_key = f"{rounded.hour:02d}:{rounded.minute:02d}"
+        interval_key = self.get_key(rounded)
         _LOGGER.debug(
             f"IntervalCalculator result: interval_key={interval_key}, rounded={rounded}"
         )

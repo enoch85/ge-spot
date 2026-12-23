@@ -97,51 +97,18 @@ class TimezoneConverter:
                 target_dt = dt.astimezone(self._tz_service.target_timezone)
 
                 # Format as 'HH:MM' or 'YYYY-MM-DD HH:MM' in target timezone
+                target_key = self._tz_service.interval_calculator.get_key(target_dt)
                 if preserve_date:
-                    target_key = f"{target_dt.date().isoformat()} {target_dt.hour:02d}:{target_dt.minute:02d}"
+                    target_key = f"{target_dt.date().isoformat()} {target_key}"
                     # Store date in price data for sorting/filtering if it's a dict
                     if isinstance(price_data, dict):
                         price_data["date"] = target_dt.date().isoformat()
-                else:
-                    target_key = f"{target_dt.hour:02d}:{target_dt.minute:02d}"
 
-                # Handle potential DST fallback duplicates
-                # On DST fall-back days, the same hour repeats (e.g., 02:00 happens twice)
-                # We need to preserve BOTH occurrences, not overwrite
+                # Keys without a suffix collide in the hour that comes twice: keep both
                 if target_key in normalized_prices:
-                    if preserve_date:
-                        # DST fall-back duplicate on the same day
-                        # When preserve_date=True, keys include dates, so a collision means DST
-                        # Keep the first occurrence and add the second with a suffix
-                        # Check if we already have a _1 version
-                        base_key = target_key
-                        if f"{base_key}_1" in normalized_prices:
-                            # First occurrence already renamed, this is the second
-                            target_key = f"{base_key}_2"
-                            _LOGGER.debug(
-                                f"DST fall-back: Storing second occurrence as {target_key}"
-                            )
-                        else:
-                            # This is the second time we see this key
-                            # Rename the existing one to _1 and store this as _2
-                            existing_value = normalized_prices.pop(target_key)
-                            normalized_prices[f"{base_key}_1"] = existing_value
-                            target_key = f"{base_key}_2"
-                            _LOGGER.debug(
-                                f"DST fall-back detected: Renamed first occurrence to {base_key}_1, storing second as {base_key}_2"
-                            )
-                    else:
-                        # Without dates, this could be genuine DST fallback (same hour repeating in one day)
-                        _LOGGER.debug(
-                            f"Duplicate interval found: {target_key} - keeping both for DST"
-                        )
-                        # Add suffix to differentiate
-                        if f"{target_key}_1" in normalized_prices:
-                            target_key = f"{target_key}_2"
-                        else:
-                            existing_value = normalized_prices.pop(target_key)
-                            normalized_prices[f"{target_key}_1"] = existing_value
-                            target_key = f"{target_key}_2"
+                    other = normalized_prices.pop(target_key)
+                    normalized_prices[f"{target_key}_{2 - target_dt.fold}"] = other
+                    target_key = f"{target_key}_{target_dt.fold + 1}"
 
                 # Store the price
                 normalized_prices[target_key] = (

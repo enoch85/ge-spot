@@ -1,13 +1,19 @@
 """Tests for DST fall-back duplicate interval handling in timezone converter."""
 
 import pytest
-from datetime import datetime, timezone as tz
+from datetime import datetime, timedelta, timezone as tz
+from typing import Dict, Optional
 from zoneinfo import ZoneInfo
-from unittest.mock import Mock, MagicMock
+from unittest.mock import Mock, MagicMock, patch
 
+from freezegun import freeze_time
+from homeassistant.util import dt as dt_util
+
+from custom_components.ge_spot.coordinator.data_models import IntervalPriceData
 from custom_components.ge_spot.timezone.timezone_converter import TimezoneConverter
 from custom_components.ge_spot.timezone.service import TimezoneService
 from custom_components.ge_spot.const.config import Config
+from custom_components.ge_spot.const.time import TimeInterval, TimezoneReference
 
 
 class TestDSTFallbackDuplicates:
@@ -179,3 +185,78 @@ class TestDSTFallbackDuplicates:
 
         # Should NOT have 02:00 at all
         assert "2025-03-30 02:00" not in result
+
+
+def _price_data(tz_service: TimezoneService, prices: Dict) -> IntervalPriceData:
+    """Store the prices the way the integration does."""
+    converter = TimezoneConverter(tz_service)
+    today, _ = converter.split_into_today_tomorrow(
+        converter.normalize_interval_prices(prices)
+    )
+    return IntervalPriceData(today_interval_prices=today, _tz_service=tz_service)
+
+
+@pytest.mark.parametrize(
+    "area,ha_timezone,reference,day",
+    [
+        ("SE4", "Europe/Stockholm", TimezoneReference.HOME_ASSISTANT, "2026-10-25"),
+        # Here it is not 02:00 that comes twice, but 03:00
+        ("FI", "Europe/Helsinki", TimezoneReference.HOME_ASSISTANT, "2026-10-25"),
+        ("FI", "Europe/Stockholm", TimezoneReference.LOCAL_AREA, "2026-10-25"),
+        # Another zone on the same clock, and no zone at all
+        ("NL", "Europe/Stockholm", TimezoneReference.HOME_ASSISTANT, "2026-10-25"),
+        (None, "Europe/Stockholm", TimezoneReference.HOME_ASSISTANT, "2026-10-25"),
+        # The clocks go forward: 02:00 does not exist
+        ("SE4", "Europe/Stockholm", TimezoneReference.HOME_ASSISTANT, "2027-03-28"),
+    ],
+)
+def test_prices_in_the_night_the_clocks_change(
+    area: Optional[str], ha_timezone: str, reference: str, day: str
+) -> None:
+    """The current and the next price are those of the moment, all night long."""
+    hass = MagicMock()
+    hass.config.time_zone = ha_timezone
+    tz_service = TimezoneService(hass, area, {Config.TIMEZONE_REFERENCE: reference})
+    midnight = datetime.fromisoformat(day).replace(tzinfo=tz_service.target_timezone)
+    start = midnight.astimezone(tz.utc)
+    interval = timedelta(minutes=TimeInterval.get_interval_minutes())
+    prices = {start.isoformat(): 0}
+    ha_zone = patch.object(dt_util, "DEFAULT_TIME_ZONE", ZoneInfo(ha_timezone))
+    with ha_zone, freeze_time(start) as clock:
+        for number in range(6 * TimeInterval.get_intervals_per_hour()):
+            now = start + number * interval
+            clock.move_to(now)
+            prices[(now + interval).isoformat()] = number + 1
+            data = _price_data(tz_service, prices)
+            assert data.current_price == number
+            assert data.next_interval_price == number + 1
+
+
+@pytest.mark.parametrize(
+    "ha_timezone,second_pass,key",
+    [
+        ("Europe/Stockholm", "2026-10-25T01:00:00Z", "02:00"),
+        # Israel puts its clocks back before Finland does: same clock in the first pass
+        ("Asia/Jerusalem", "2026-10-24T23:00:00Z", "01:00_2"),
+    ],
+)
+def test_area_on_another_clock_in_that_night(
+    ha_timezone: str, second_pass: str, key: str
+) -> None:
+    """With Home Assistant Time, the next price is found and every price is kept."""
+    hass = MagicMock()
+    hass.config.time_zone = ha_timezone
+    config = {Config.TIMEZONE_REFERENCE: TimezoneReference.HOME_ASSISTANT}
+    tz_service = TimezoneService(hass, "FI", config)
+    start = datetime.fromisoformat(second_pass)
+    interval = timedelta(minutes=TimeInterval.get_interval_minutes())
+    ha_zone = patch.object(dt_util, "DEFAULT_TIME_ZONE", ZoneInfo(ha_timezone))
+    with ha_zone, freeze_time(start - interval):
+        prices = {start.isoformat(): 2}
+        data = _price_data(tz_service, prices)
+        assert data.next_interval_price == 2
+        assert list(data.today_interval_prices) == [key]
+
+        prices[(start - timedelta(hours=1)).isoformat()] = 1
+        data = _price_data(tz_service, prices)
+        assert data.today_interval_prices == {f"{key[:5]}_1": 1, f"{key[:5]}_2": 2}

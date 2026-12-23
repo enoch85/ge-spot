@@ -351,15 +351,10 @@ class TimezoneService:
         """Get key for the next interval in target timezone.
 
         Returns:
-            String key in format HH:MM
+            Interval key, see IntervalCalculator.get_key
         """
         # Delegate to interval calculator for consistent handling
-        now = dt_util.now()
-        interval_minutes = TimeInterval.get_interval_minutes()
-        next_interval = now + timedelta(minutes=interval_minutes)
-
-        # Use the interval calculator for consistent timezone handling based on timezone_reference
-        return self.interval_calculator.get_interval_key_for_datetime(next_interval)
+        return self.interval_calculator.get_next_interval_key()
 
     def get_today_range(self) -> List[str]:
         """Get list of interval keys for today.
