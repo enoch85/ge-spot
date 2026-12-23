@@ -34,6 +34,7 @@ class PriceValueSensor(BaseElectricityPriceSensor):
         additional_attrs: Optional[
             Callable[[Dict[str, Any]], Dict[str, Any]]
         ] = None,  # Added parameter
+        use_raw: bool = False,
     ):
         """Initialize the sensor."""
         # Ensure config_data is a dictionary before passing to super().__init__
@@ -43,6 +44,7 @@ class PriceValueSensor(BaseElectricityPriceSensor):
         super().__init__(coordinator, config_data, sensor_type, name_suffix)
         self._value_fn = value_fn
         self._additional_attrs = additional_attrs
+        self._use_raw = use_raw
 
     @property
     def native_value(self):
@@ -418,7 +420,6 @@ class HourlyAverageSensor(PriceValueSensor):
                 VAT/taxes/tariffs) instead of the all-in prices (Issue #70)
         """
         self._day_offset = day_offset
-        self._use_raw = use_raw
 
         # Create value extraction function
         def extract_value(data):
@@ -454,6 +455,7 @@ class HourlyAverageSensor(PriceValueSensor):
             name_suffix,
             extract_value,
             get_hourly_attrs,
+            use_raw=use_raw,
         )
 
     def _calculate_hourly_averages(self, data: Dict[str, Any]) -> Dict[str, float]:
@@ -508,47 +510,6 @@ class HourlyAverageSensor(PriceValueSensor):
                 hourly_averages[hour_key] = sum(prices) / len(prices)
 
         return hourly_averages
-
-    def _convert_hourly_to_list(
-        self, hourly_prices: Dict[str, float], base_date
-    ) -> list:
-        """Convert hourly prices dict to list format with datetime objects.
-
-        Args:
-            hourly_prices: Dictionary mapping hour (HH:00) to price
-            base_date: Date to use for datetime objects
-
-        Returns:
-            List of dicts with 'time' (datetime) and 'value' (float) keys
-        """
-        # Get target timezone (area-local interval keys, see _target_timezone)
-        target_tz = self._target_timezone
-
-        hourly_list = []
-        for hhmm_key in sorted(hourly_prices.keys()):
-            try:
-                hour = int(hhmm_key.split(":")[0])
-                dt_obj = datetime(
-                    base_date.year,
-                    base_date.month,
-                    base_date.day,
-                    hour,
-                    0,
-                    0,
-                    tzinfo=target_tz,
-                )
-                price = hourly_prices[hhmm_key]
-                hourly_list.append(
-                    {
-                        "time": dt_obj,
-                        "value": round(float(price), 4),
-                    }
-                )
-            except (ValueError, AttributeError) as e:
-                _LOGGER.warning(f"Failed to convert hourly interval {hhmm_key}: {e}")
-                continue
-
-        return hourly_list
 
     @property
     def extra_state_attributes(self):
@@ -617,10 +578,8 @@ class HourlyAverageSensor(PriceValueSensor):
         today_date = now.date()
         tomorrow_date = (now + timedelta(days=1)).date()
 
-        attrs["today_hourly_prices"] = self._convert_hourly_to_list(
-            today_hourly, today_date
-        )
-        attrs["tomorrow_hourly_prices"] = self._convert_hourly_to_list(
+        attrs["today_hourly_prices"] = self._price_list(today_hourly, today_date)
+        attrs["tomorrow_hourly_prices"] = self._price_list(
             tomorrow_hourly, tomorrow_date
         )
 
