@@ -4,7 +4,7 @@ import logging
 import datetime
 from datetime import timezone, timedelta
 import json
-from typing import Dict, Any
+from typing import Any, Dict, List, Optional
 
 from .base.api_client import ApiClient
 from ..const.sources import Source
@@ -65,8 +65,14 @@ class EnergiDataAPI(BasePriceAPI):
             today = reference_time.strftime("%Y-%m-%d")
             tomorrow = (reference_time + timedelta(days=1)).strftime("%Y-%m-%d")
 
-            # Fetch today's data
-            raw_today = await self._fetch_data(client, area, today)
+            # The API refuses a second request within a minute, so one covers both days
+            both_days = await self._fetch_data(client, area, today, days=2)
+            raw_today, raw_tomorrow = self._split_by_day(both_days, tomorrow)
+            if not raw_today:
+                _LOGGER.debug(
+                    f"EnergiDataService fetch failed for area {area}: Today's data is missing or invalid."
+                )
+                return None  # Signal failure if today's data is bad
 
             # Missing forecasts must not delay today's usable prices.
             now_utc = datetime.datetime.now(timezone.utc)
@@ -75,12 +81,13 @@ class EnergiDataAPI(BasePriceAPI):
                 "Europe/Copenhagen"
             )  # Use Copenhagen time for EnergiDataService
             now_cet = now_utc.astimezone(cet_tz)
-            raw_tomorrow = None
 
             # Define expected release hour (e.g. 13:00 CET)
             release_hour_cet = 13
 
-            should_fetch_tomorrow = now_cet.hour >= release_hour_cet
+            should_fetch_tomorrow = (
+                not raw_tomorrow and now_cet.hour >= release_hour_cet
+            )
 
             if should_fetch_tomorrow:
 
@@ -94,18 +101,6 @@ class EnergiDataAPI(BasePriceAPI):
                 raw_tomorrow = await fetch_optional_data(
                     fetch_tomorrow_task, is_tomorrow_data_present
                 )
-
-            # --- Final Check for Today's Data ---
-            # Check if today's data is valid before proceeding
-            if (
-                not raw_today
-                or not isinstance(raw_today, dict)
-                or not raw_today.get("records")
-            ):
-                _LOGGER.debug(
-                    f"EnergiDataService fetch failed for area {area}: Today's data is missing or invalid."
-                )
-                return None  # Signal failure if today's data is bad
 
             # --- No Parsing Here ---
             # The parser will be called later by DataProcessor
@@ -152,13 +147,31 @@ class EnergiDataAPI(BasePriceAPI):
         """
         return EnergiDataParser()
 
-    async def _fetch_data(self, client, area, date_str):
+    def _split_by_day(
+        self, both_days: Optional[Dict[str, Any]], tomorrow: str
+    ) -> List[Optional[Dict[str, Any]]]:
+        """Split an answer for two days into the answers for one day each.
+
+        Args:
+            both_days: Raw response for today and tomorrow
+            tomorrow: Date string in YYYY-MM-DD format
+
+        Returns:
+            Today's and tomorrow's answer, None for a day without records
+        """
+        days = {False: [], True: []}
+        for record in filter(None, both_days["records"] if both_days else []):
+            days[tomorrow in str(record)].append(record)
+        return [{"records": records} if records else None for records in days.values()]
+
+    async def _fetch_data(self, client, area, date_str, days: int = 1):
         """Fetch data from Energi Data Service.
 
         Args:
             client: API client
             area: Area code
             date_str: Date string in YYYY-MM-DD format
+            days: Number of days from that date on
 
         Returns:
             Raw response
@@ -169,7 +182,7 @@ class EnergiDataAPI(BasePriceAPI):
         )
 
         # Historical prices cannot fill a missing forecast for the selected date.
-        date_ranges = [(date_obj, date_obj + timedelta(days=1))]
+        date_ranges = [(date_obj, date_obj + timedelta(days=days))]
 
         # Use area from config or passed parameter
         area_code = area if area else "DK1"  # Default to Western Denmark
