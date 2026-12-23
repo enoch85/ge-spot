@@ -28,13 +28,6 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
-    # pytest-homeassistant-custom-component pins an exact homeassistant
-    # release, so bumping either one alone fails to resolve.
-    groups:
-      home-assistant:
-        patterns:
-          - "homeassistant"
-          - "pytest-homeassistant-custom-component"
     labels:
       - "dependencies"
       - "python"
