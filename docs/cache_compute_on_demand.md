@@ -6,15 +6,15 @@
 
 ```mermaid
 flowchart LR
-    Cache[".storage/<br/>────────<br/>Prices<br/>Metadata<br/>Timestamps"] -->|"from_cache_dict()"| IPD["IntervalPriceData<br/>────────────────<br/>Source Data<br/>+<br/>@property methods"]
+    Cache["CacheManager<br/>(in memory)<br/>────────<br/>Prices<br/>Metadata<br/>Timestamps"] -->|"from_cache_dict()"| IPD["IntervalPriceData<br/>────────────────<br/>Source Data<br/>+<br/>@property methods"]
     IPD -->|"Compute on-demand"| Sensors["HA Sensors"]
     IPD -->|"to_cache_dict()"| Cache
 ```
 
 ## What's Stored vs. Computed
 
-| Stored in Cache (34 fields) | Computed @property (13 fields) |
-|------------------------------|--------------------------------|
+| Stored in Cache | Computed @property |
+|-----------------|--------------------|
 | `today_interval_prices` | `data_validity` |
 | `tomorrow_interval_prices` | `statistics` / `tomorrow_statistics` |
 | `today_raw_prices` / `tomorrow_raw_prices` | `current_price` / `next_interval_price` |
@@ -57,7 +57,7 @@ source = NordpoolAPI(config={}).source_type
 ### Cache Operations
 ```python
 # Store: serializes source data only
-cache_dict = data.to_cache_dict()  # 34 fields
+cache_dict = data.to_cache_dict()
 
 # Load: reconstructs with tz_service injection
 data = IntervalPriceData.from_cache_dict(cache_dict, tz_service)
@@ -68,7 +68,7 @@ validity = data.data_validity  # Fresh calculation
 
 ## Testing
 
-**492 tests** verify:
+The tests verify:
 - `to_cache_dict()` / `from_cache_dict()` serialization
 - Computed properties (data_validity, statistics)
 - Source data only in cache (no computed fields)
@@ -78,9 +78,9 @@ validity = data.data_validity  # Fresh calculation
 pytest tests/pytest/unit/test_data_models.py -v
 ```
 
-## Cache File Example
+## Cache Entry Example
 
-`.storage/` files contain source data only (34 fields):
+An entry holds source data only, for example:
 
 ```json
 {
@@ -121,24 +121,15 @@ pytest tests/pytest/unit/test_data_models.py -v
 }
 ```
 
-**Not stored (13 @property methods):** `data_validity`, `statistics`, `tomorrow_statistics`, `current_price`, `next_interval_price`, `current_interval_key`, `next_interval_key`, `tomorrow_valid`, `has_tomorrow_prices`, `export_current_price`, `export_next_interval_price`, `export_statistics`, `export_tomorrow_statistics` - all computed on access.
+**Not stored (`@property` methods):** `data_validity`, `statistics`, `tomorrow_statistics`, `current_price`, `next_interval_price`, `current_interval_key`, `next_interval_key`, `tomorrow_valid`, `has_tomorrow_prices`, `export_current_price`, `export_next_interval_price`, `export_statistics`, `export_tomorrow_statistics` - all computed on access.
 
 **Impact:**
 - Issue #44 fixed: `data_validity` always fresh after midnight migration
-- Smaller files: 34 fields vs. 47+ (34 stored + 13 computed)
+- Smaller entries: computed fields are not stored
 - No cache invalidation needed
 
 ---
 
-**Summary:** Store source data (34 fields), compute on-demand via `@property` (13 fields). Sensors use `data.statistics`, not `data.get("statistics")`. 
+**Summary:** Store source data, compute on-demand via `@property`. Sensors use `data.statistics`, not `data.get("statistics")`. 
 
-**Midnight migration** (00:00-00:10 window): CacheManager checks yesterday's cache for tomorrow_interval_prices, calls `migrate_to_new_day()` which moves tomorrow→today and clears tomorrow data. Properties (`data_validity`, `statistics`, etc.) auto-recalculate from new source data.
-
-**Verified against code:**
-- `to_cache_dict()`: Returns 34 fields (data_models.py:503-548)
-- `from_cache_dict()`: Reconstructs with `_tz_service` injection (data_models.py:551)
-- `migrate_to_new_day()`: Moves tomorrow→today, clears tomorrow (data_models.py:452-490)
-- `@property` methods: 13 computed fields (data_models.py:123-413)
-- Midnight migration: 10-minute window after midnight (cache_manager.py:228-287)
-- Sensor access: Uses properties, not dict methods (sensor/price.py:122,141,219,272,286,350,363)
-- API metadata: `api_class.SOURCE_TYPE` (no instances) (coordinator/unified_price_manager.py:445,685)
+**Midnight migration**: without a valid entry for today, CacheManager checks yesterday's cache for tomorrow_interval_prices, calls `migrate_to_new_day()` which moves tomorrow→today and clears tomorrow data. Properties (`data_validity`, `statistics`, etc.) auto-recalculate from new source data.

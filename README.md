@@ -51,7 +51,7 @@ The integration supports multiple price data sources with automatic fallback cap
 | **OMIE** | Iberian Peninsula | ES, PT |
 | **AEMO** | Australia | NSW, QLD, SA, TAS, VIC |
 | **ComEd** | Chicago area | Real-time pricing (5-min) |
-| **Amber** | Australia | Includes network + carbon costs |
+| **Amber** | Australia | Not offered in the setup |
 
 <details>
 <summary><b>Full Region Support Matrix</b></summary>
@@ -64,7 +64,6 @@ The integration supports multiple price data sources with automatic fallback cap
 | CH | | ✓ | ✓ | | | | | | |
 | ComEd | | | | | | | | ✓ | |
 | CZ | | ✓ | ✓ | | | | | | |
-| DE | ✓ | ✓ | ✓ | | | | | | |
 | DE-LU | ✓ | ✓ | ✓ | | | | | | |
 | DK1-2 | ✓ | ✓ | ✓ | ✓ | ✓ | | | | |
 | EE | ✓ | ✓ | ✓ | | | | | | |
@@ -74,21 +73,26 @@ The integration supports multiple price data sources with automatic fallback cap
 | GR | | ✓ | ✓ | | | | | | |
 | HR | | ✓ | ✓ | | | | | | |
 | HU | | ✓ | ✓ | | | | | | |
+| IE(SEM) | | ✓ | | | | | | | |
 | IT-* | | ✓ | ✓ | | | | | | |
 | LT | ✓ | ✓ | ✓ | | | | | | |
-| LV | ✓ | | ✓ | | | | | | |
+| LV | ✓ | ✓ | ✓ | | | | | | |
+| ME | | ✓ | ✓ | | | | | | |
 | NL | ✓ | ✓ | ✓ | | | | | | |
 | NO1-5 | ✓ | ✓ | ✓ | | | | | | |
+| NO2NSL | | | ✓ | | | | | | |
 | NSW1 | | | | | | | ✓ | | ✓ |
 | PL | ✓ | ✓ | ✓ | | | | | | |
 | PT | | ✓ | ✓ | | | ✓ | | | |
 | QLD1 | | | | | | | ✓ | | ✓ |
 | RO | | ✓ | ✓ | | | | | | |
+| RS | | ✓ | ✓ | | | | | | |
 | SA1 | | | | | | | ✓ | | ✓ |
 | SE1-4 | ✓ | ✓ | ✓ | | | | | | |
 | SI | | ✓ | ✓ | | | | | | |
 | SK | | ✓ | ✓ | | | | | | |
 | TAS1 | | | | | | | ✓ | | ✓ |
+| UA-IPS | | ✓ | | | | | | | |
 | VIC1 | | | | | | | ✓ | | ✓ |
 
 </details>
@@ -287,7 +291,7 @@ Interval prices are exposed via sensor attributes for automations and charts:
 
 | Field | Description |
 |-------|-------------|
-| `time` | ISO 8601 datetime in Home Assistant timezone |
+| `time` | Start of the interval, a datetime. Its text in a template has a space instead of the `T` |
 | `value` | Final price (VAT, tariffs, taxes applied) |
 | `raw_value` | Market spot price (currency/unit converted only) |
 
@@ -300,7 +304,7 @@ value = (((raw_value × import_multiplier) + tariff + tax) × (1 + VAT%)) × dis
 ```yaml
 # Price at 14:00
 {{ state_attr('sensor.gespot_current_price_se3', 'today_interval_prices') 
-   | selectattr('time', 'search', 'T14:00') | map(attribute='value') | first }}
+   | selectattr('time', 'search', ' 14:00') | map(attribute='value') | first }}
 
 # Average raw market price
 {% set prices = state_attr('sensor.gespot_current_price_se3', 'today_interval_prices') %}
@@ -366,14 +370,13 @@ sensor.gespot_current_price_se4
       failed_sources:                      # Sources that failed (if any)
         - source: "energy_charts"
           failed_at: "2025-10-10T17:36:42+02:00"
-          retry_at: "2025-10-11T13:00:00+02:00"
+          retry_at: "2025-10-10T17:51:42+02:00"
 ```
 
 **Key Attributes:**
 - `active_source` - Currently used source
 - `validated_sources` - Working sources  
 - `failed_sources` - Failed sources with retry schedule
-- `using_cached_data` - Whether cache is being used
 
 ## For Developers
 
@@ -556,14 +559,10 @@ flowchart TD
         CacheCheck --> |"No"| CacheMiss["Return None"]
         
         CacheStore["store(area, data)"] --> ToDict["IntervalPriceData.to_cache_dict()<br/>(source data only, no computed properties)"]
-        ToDict --> Serialize["Serialize to JSON"]
-        Serialize --> WriteFile["Write to .storage/<br/>(via AdvancedCache)"]
+        ToDict --> Memory["Keep in memory<br/>(AdvancedCache)"]
         
         CacheGet --> FromDict["IntervalPriceData.from_cache_dict()<br/>(reconstruct with tz_service)"]
         FromDict --> ComputeProps["Properties compute automatically:<br/>• data_validity<br/>• statistics<br/>• current_price"]
-        
-        CacheCleanup["cleanup()"] --> FindExpired["Find expired entries<br/>(TTL-based)"]
-        FindExpired --> DeleteExpired["Delete expired files"]
     end
     
     subgraph RateLimiter["Rate Limiter"]
@@ -581,7 +580,7 @@ flowchart TD
         direction TB
         FailedDict["self._failed_sources<br/>Dict[str, Optional[datetime]]"] --> CheckStatus{"Check source status"}
         CheckStatus --> |"timestamp = None"| SourceOK["Source validated<br/>(include in fetch)"]
-        CheckStatus --> |"timestamp exists"| SourceDisabled["Source disabled<br/>(skip until health check)"]
+        CheckStatus --> |"timestamp exists"| SourceDisabled["Source disabled<br/>(skip for 15 minutes)"]
         
         OnSuccess["On API success"] --> ClearTimestamp["Set timestamp = None"]
         OnFailure["On API failure"] --> SetTimestamp["Set timestamp = now()"]

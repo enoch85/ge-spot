@@ -30,17 +30,16 @@ GE-Spot's testing approach is guided by these core principles:
 tests/
 ├── conftest.py              # Test configuration and fixtures
 ├── README.md                # Testing documentation
-├── lib/                     # Test library and utilities
-│   ├── data/                # Test data and fixtures
-│   ├── fixtures/            # Reusable test fixtures
+├── lib/
 │   └── mocks/               # Mock objects for testing
 ├── manual/                  # Manual test scripts
 │   ├── api/                 # API-specific manual tests
 │   └── integration/         # Integration manual tests
-└── pytest/                  # Automated pytest tests
-    ├── integration/         # Integration tests
-    ├── lib/                 # Library unit tests
-    └── unit/                # Component unit tests
+├── pytest/                  # Automated pytest tests
+│   ├── integration/         # Integration tests
+│   └── unit/                # Component unit tests
+└── test_*.py                # 15-minute, parser and timezone tests
+```
 
 ## Test Categories
 
@@ -77,10 +76,9 @@ To run all pytest unit tests:
 pytest tests/pytest/unit/
 ```
 
-To run a specific test category:
+To run the tests of one component:
 ```bash
-pytest custom_components/ge_spot/tests/api
-pytest custom_components/ge_spot/tests/timezone
+pytest tests/pytest/unit/test_dst_handler.py
 ```
 
 ### Integration Tests
@@ -88,7 +86,6 @@ pytest custom_components/ge_spot/tests/timezone
 Run all integration tests:
 ```bash
 pytest tests/pytest/integration/
-pytest custom_components/ge_spot/tests/integration/
 ```
 
 ### Manual Tests
@@ -100,7 +97,7 @@ Run all manual tests using the master script:
 
 Run a specific manual test:
 ```bash
-python -m tests.python3.api.entsoe_test SE3
+python -m tests.manual.api.entsoe_test SE3
 ```
 
 ## Test Coverage Goals
@@ -120,7 +117,7 @@ The repository includes GitHub Actions workflows for automated testing:
 
 - Running the test suite on each pull request
 - Validating code style and formatting
-- Checking for breaking changes to public APIs
+- Validating the integration with hassfest and HACS
 
 ## Writing New Tests
 
