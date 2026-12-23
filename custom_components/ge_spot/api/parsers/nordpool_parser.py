@@ -5,6 +5,8 @@ from datetime import datetime
 from typing import Dict, Any
 
 from ..base.price_parser import BasePriceParser
+from ..interval_expander import convert_to_target_intervals
+from ...const.areas import AreaMapping
 from ...const.sources import Source
 from ...const.currencies import Currency
 from ...const.energy import EnergyUnit  # Added import
@@ -124,6 +126,10 @@ class NordpoolParser(BasePriceParser):
         _LOGGER.debug(
             f"[NordpoolParser] Parsed {len(interval_raw)} prices. Sample keys: {list(interval_raw.keys())[:3]}"
         )
+
+        # Great Britain has a market of its own, with whole hours
+        if area in AreaMapping.NORDPOOL_MARKET:
+            interval_raw = convert_to_target_intervals(interval_raw, 60)
 
         # Construct the final result dictionary expected by DataProcessor
         result = {

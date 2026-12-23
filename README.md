@@ -43,7 +43,7 @@ The integration supports multiple price data sources with automatic fallback cap
 
 | Source | Coverage | Notes |
 |--------|----------|-------|
-| **Nordpool** | Nordic, Baltic, Central Europe | DE, AT, BE, FR, NL, PL, NO, SE, DK, FI, EE, LT, LV |
+| **Nordpool** | Nordic, Baltic, Central Europe, Great Britain | DE, AT, BE, FR, NL, PL, NO, SE, DK, FI, EE, LT, LV, GB |
 | **ENTSO-E** | Pan-European | Requires [API key](https://transparency.entsoe.eu/) |
 | **Energy-Charts** | European spot prices | DE, FR, NL, BE, AT, IT, ES, and more |
 | **Energi Data Service** | Denmark | DK1, DK2 |
@@ -71,6 +71,7 @@ The integration supports multiple price data sources with automatic fallback cap
 | ES | | ✓ | ✓ | | | ✓ | | | |
 | FI | ✓ | ✓ | ✓ | | | | | | |
 | FR | ✓ | ✓ | ✓ | | | | | | |
+| GB | ✓ | | | | | | | | |
 | GR | | ✓ | ✓ | | | | | | |
 | HR | | ✓ | ✓ | | | | | | |
 | HU | | ✓ | ✓ | | | | | | |
