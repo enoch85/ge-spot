@@ -76,6 +76,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     register_shutdown_task(hass)
 
+    # Before the first fetch, so that options saved in the meantime reload again
+    entry.async_on_unload(entry.add_update_listener(update_listener))
+
     # Always run first_refresh to ensure sensors have data before creation
     # fetch_data() will validate sources implicitly and use fallback if needed
     try:
@@ -103,7 +106,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(update_listener))
 
     return True
 
