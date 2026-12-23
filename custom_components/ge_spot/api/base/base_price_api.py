@@ -229,7 +229,8 @@ class BasePriceAPI(ABC):
 
         Args:
             source_timezone_str: Source API timezone (e.g., "Europe/Oslo", "UTC")
-            reference_time: Reference time (defaults to now in UTC)
+            reference_time: Reference time, in the timezone of the dates that the
+                client asks for (defaults to now in UTC)
 
         Returns:
             Dict with 'need_yesterday' and 'need_tomorrow' boolean flags
@@ -266,12 +267,15 @@ class BasePriceAPI(ABC):
         )
         test_midnight_source = test_midnight_target.astimezone(source_tz)
 
-        # If midnight target is on previous day in source, we need yesterday's data
-        if test_midnight_source.date() < test_midnight_target.date():
+        # If midnight target is on previous day in source, we need yesterday's data.
+        # Late in the evening a client can ask for the next day already (GB at Nord Pool).
+        if test_midnight_source.date() < max(
+            test_midnight_target.date(), reference_time.date()
+        ):
             result["need_yesterday"] = True
             _LOGGER.debug(
-                f"Area {area}: Target timezone ({target_tz_str}) is ahead of source ({source_timezone_str}). "
-                f"Need yesterday's data to cover early morning hours in target timezone."
+                f"Area {area}: Including yesterday's data because of the time difference "
+                f"between target ({target_tz_str}) and source ({source_timezone_str})."
             )
 
         # If midnight target is on next day in source, we might need tomorrow's data

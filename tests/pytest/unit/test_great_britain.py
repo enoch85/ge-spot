@@ -4,12 +4,13 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Tuple
 
 import pytest
-from freezegun import freeze_time
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.ge_spot.api import get_sources_for_region
+from custom_components.ge_spot.api.entsoe import EntsoeAPI
 from custom_components.ge_spot.api.nordpool import NordpoolAPI
 from custom_components.ge_spot.config_flow.schemas import get_options_schema
 from custom_components.ge_spot.const.config import Config
@@ -34,16 +35,26 @@ def test_old_entry_can_save_its_options(saved: List[str], shown: List[str]) -> N
 
 
 @pytest.mark.parametrize(
-    "area,market,delivery_area,minutes,days",
+    "now,area,market,delivery_area,minutes,days",
     [
-        ("GB", "N2EX_DayAhead", "UK", 60, (23, 24)),
-        ("FI", "DayAhead", "FI", TimeInterval.get_interval_minutes(), (22, 23, 24)),
+        ("15:00", "GB", "N2EX_DayAhead", "UK", 60, (23, 24)),
+        # Nord Pool's day has changed, the British one has not
+        ("23:10", "GB", "N2EX_DayAhead", "UK", 60, (23, 24)),
+        (
+            "15:00",
+            "FI",
+            "DayAhead",
+            "FI",
+            TimeInterval.get_interval_minutes(),
+            (22, 23, 24),
+        ),
     ],
 )
-@freeze_time("2026-12-23T15:00:00Z")
 async def test_prices_of_the_market(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    now: str,
     area: str,
     market: str,
     delivery_area: str,
@@ -51,6 +62,7 @@ async def test_prices_of_the_market(
     days: Tuple[int, ...],
 ) -> None:
     """Every interval gets the price that applies to it."""
+    freezer.move_to(f"2026-12-23T{now}:00Z")
     expected = {}
     for day in days:
         start = datetime(2026, 12, day - 1, 23, tzinfo=timezone.utc)
@@ -73,3 +85,10 @@ async def test_prices_of_the_market(
     api = NordpoolAPI({"area": area}, session=async_get_clientsession(hass))
     result = api.parser.parse(await api.fetch_raw_data(area))
     assert result["interval_raw"] == expected
+
+
+def test_first_hour_in_finland() -> None:
+    """ENTSO-E has days in CET, so the Finnish day starts in the one before."""
+    now = datetime(2026, 12, 23, 23, 30, tzinfo=timezone.utc)
+    api = EntsoeAPI({"area": "FI"})
+    assert api.needs_extended_date_range("UTC", now)["need_yesterday"]
