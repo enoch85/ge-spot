@@ -184,3 +184,21 @@ class TestEnergiDataParserDST:
         assert (
             len(interval_raw) == 96
         ), f"Expected 96 intervals on normal day, got {len(interval_raw)}"
+
+    def test_both_passes_of_the_repeated_hour_keep_their_price(self) -> None:
+        """Test the format of the API: local time without an offset, and UTC."""
+        prices = {"2026-10-25T00:15:00": 0.67, "2026-10-25T01:15:00": 0.0}
+        records = [
+            {
+                "TimeUTC": time,
+                "TimeDK": "2026-10-25T02:15:00",
+                "DayAheadPriceDKK": price,
+            }
+            for time, price in prices.items()
+        ]
+        # A record without its UTC time is left out
+        records.append({"TimeDK": "2026-10-25T03:15:00", "DayAheadPriceDKK": 1.0})
+        result = EnergiDataParser().parse({"records": records})
+        assert result["interval_raw"] == {
+            f"{time}+00:00": price for time, price in prices.items()
+        }
