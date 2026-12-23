@@ -361,6 +361,20 @@ class TimezoneService:
         # Use the interval calculator for consistent timezone handling based on timezone_reference
         return self.interval_calculator.get_interval_key_for_datetime(next_interval)
 
+    def get_previous_interval_key(self) -> Optional[str]:
+        """Get key for the previous interval in target timezone.
+
+        Returns:
+            String key in format HH:MM, or None in the second pass of the hour that
+            repeats when the clocks go back, as the first pass has the same keys
+        """
+        previous_interval = self.convert_to_target_timezone(
+            dt_util.utcnow() - timedelta(minutes=TimeInterval.get_interval_minutes())
+        )
+        if previous_interval.fold:
+            return None
+        return self.interval_calculator.get_interval_key_for_datetime(previous_interval)
+
     def get_today_range(self) -> List[str]:
         """Get list of interval keys for today.
 

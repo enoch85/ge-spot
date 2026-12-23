@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 from homeassistant.util import dt as dt_util
 
 from ..api.base.data_structure import PriceStatistics
+from ..const.sources import Source
 from ..const.time import TimeInterval
 from .data_validity import DataValidity, calculate_data_validity
 
@@ -252,6 +253,17 @@ class IntervalPriceData:
         """
         return bool(self.tomorrow_interval_prices)
 
+    def _get_current_price(self, prices: Dict[str, float]) -> Optional[float]:
+        """Get the price of the current interval.
+
+        ComEd publishes a price 5 to 10 minutes after the fact, so each interval
+        starts out with the price of the one before.
+        """
+        price = prices.get(self._tz_service.get_current_interval_key())
+        if price is None and self.source == Source.COMED:
+            price = prices.get(self._tz_service.get_previous_interval_key())
+        return price
+
     @property
     def current_price(self) -> Optional[float]:
         """Get current interval price.
@@ -266,8 +278,7 @@ class IntervalPriceData:
             return None
 
         try:
-            current_key = self._tz_service.get_current_interval_key()
-            return self.today_interval_prices.get(current_key)
+            return self._get_current_price(self.today_interval_prices)
         except Exception as e:
             _LOGGER.error(f"Error getting current_price: {e}", exc_info=True)
             return None
@@ -288,8 +299,7 @@ class IntervalPriceData:
             return None
 
         try:
-            current_key = self._tz_service.get_current_interval_key()
-            return self.today_raw_prices.get(current_key)
+            return self._get_current_price(self.today_raw_prices)
         except Exception as e:
             _LOGGER.error(f"Error getting current_raw_price: {e}", exc_info=True)
             return None
@@ -383,8 +393,7 @@ class IntervalPriceData:
             return None
 
         try:
-            current_key = self._tz_service.get_current_interval_key()
-            return self.export_today_prices.get(current_key)
+            return self._get_current_price(self.export_today_prices)
         except Exception as e:
             _LOGGER.error(f"Error getting export_current_price: {e}", exc_info=True)
             return None
