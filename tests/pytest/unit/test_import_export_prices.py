@@ -13,13 +13,18 @@ from unittest.mock import MagicMock, AsyncMock
 from datetime import datetime, timezone
 import zoneinfo
 
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
+
 from custom_components.ge_spot.utils.unit_conversion import convert_energy_price
 from custom_components.ge_spot.coordinator.data_processor import DataProcessor
 from custom_components.ge_spot.coordinator.data_models import IntervalPriceData
+from custom_components.ge_spot.const import DOMAIN
 from custom_components.ge_spot.const.config import Config
 from custom_components.ge_spot.const.defaults import Defaults
 from custom_components.ge_spot.const.currencies import Currency
 from custom_components.ge_spot.const.energy import EnergyUnit
+from custom_components.ge_spot.sensor import electricity
 
 # ============================================================================
 # Test: Import Multiplier in unit_conversion.convert_energy_price
@@ -507,3 +512,22 @@ class TestCacheInvalidation:
             assert hasattr(Config, setting.upper().replace(".", "_")) or setting in dir(
                 Config
             ), f"Config should have {setting}"
+
+
+async def test_price_lists_are_not_recorded(hass: HomeAssistant) -> None:
+    """They would be written to the database again with each new price."""
+    config = {Config.AREA: "SE4", Config.CURRENCY: "SEK", Config.EXPORT_ENABLED: True}
+    entry = MockConfigEntry(domain=DOMAIN, data=config)
+    coordinator = MagicMock(area="SE4", currency="SEK", data=IntervalPriceData())
+    coordinator._tz_service.target_timezone = timezone.utc
+    hass.data[DOMAIN] = {entry.entry_id: coordinator}
+    sensors = []
+    await electricity.async_setup_entry(hass, entry, sensors.extend)
+
+    lists = set()
+    for sensor in sensors:
+        attrs = sensor.extra_state_attributes
+        names = {name for name, value in attrs.items() if isinstance(value, list)}
+        assert names <= sensor._unrecorded_attributes
+        lists |= names
+    assert "export_today_prices" in lists
