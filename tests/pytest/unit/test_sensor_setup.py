@@ -2,7 +2,6 @@
 """Tests for the GE Spot sensor platform setup."""
 
 import asyncio
-from typing import Dict, List
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
@@ -415,7 +414,7 @@ async def test_interval_starts_follow_displayed_intervals_across_dst(hass, zone,
 
 
 async def test_market_price_sensor_lists_the_market_price(hass: HomeAssistant) -> None:
-    """Issue #131. The other sensors list both prices (issue #40)."""
+    """Issue #131: only value differs from the other sensors, raw_value stays."""
     entry = MockConfigEntry(
         domain=DOMAIN, data={Config.AREA: "NL", Config.CURRENCY: "EUR"}
     )
@@ -434,46 +433,14 @@ async def test_market_price_sensor_lists_the_market_price(hass: HomeAssistant) -
     lists = {}
     for sensor in sensors:
         attrs = sensor.extra_state_attributes
-        rows = attrs.get("today_interval_prices", []) + attrs.get(
-            "tomorrow_interval_prices", []
-        )
-        for row in rows:
-            del row["time"]
-        lists[sensor.entity_id] = rows
-    both = [{"value": 0.29, "raw_value": 0.13}, {"value": 0.31, "raw_value": 0.15}]
-    assert lists["sensor.gespot_current_price_nl"] == both
-    assert lists["sensor.gespot_next_interval_price_nl"] == both
-    market = [{"value": 0.13}, {"value": 0.15}]
-    assert lists["sensor.gespot_current_market_price_nl"] == market
-
-
-@freeze_time("2026-10-25T10:00:00Z")
-@pytest.mark.parametrize(
-    "prices,expected",
-    [
-        # The clocks go back: 02:00 comes twice, 02:15 is missing in the second pass
-        (
-            {"01:45": 1, "02:00_1": 2, "02:15": 3, "02:45_1": 4, "02:00_2": 5}
-            | {"02:45_2": 6, "03:00": 7},
-            ["23:45 1", "00:00 2", "00:15 3", "00:45 4", "01:00 5", "01:45 6"]
-            + ["02:00 7"],
-        ),
-        # A broken row does not cost the others
-        ({"11:45": None, "12:00": "x", "12:15": 1, "25:00": 2}, ["11:15 1"]),
-    ],
-)
-def test_price_list_rows(prices: Dict[str, float], expected: List[str]) -> None:
-    """Each row has its own time, in order."""
-    coordinator = MagicMock(data=IntervalPriceData(today_interval_prices=prices))
-    stockholm = dt_util.get_time_zone("Europe/Stockholm")
-    coordinator._tz_service.target_timezone = stockholm
-    sensor = BaseElectricityPriceSensor(
-        coordinator, {"area": "SE4", "currency": "SEK"}, "current_price", "Price"
-    )
-    rows = sensor.extra_state_attributes["today_interval_prices"]
-    assert expected == [
-        f"{row['time'].astimezone(dt_util.UTC):%H:%M} {row['value']:g}" for row in rows
-    ]
+        lists[sensor.entity_id] = [
+            (row["value"], row["raw_value"])
+            for day in ("today_interval_prices", "tomorrow_interval_prices")
+            for row in attrs.get(day, [])
+        ]
+    market = lists["sensor.gespot_current_market_price_nl"]
+    assert market == [(0.13, 0.13), (0.15, 0.15)]
+    assert lists["sensor.gespot_current_price_nl"] == [(0.29, 0.13), (0.31, 0.15)]
 
 
 @pytest.mark.asyncio

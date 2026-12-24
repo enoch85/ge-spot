@@ -1,8 +1,7 @@
 """Base sensor for electricity prices."""
 
 import logging
-from datetime import date, datetime, time, timedelta
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timedelta
 
 from homeassistant.components.sensor import (
     SensorEntity,
@@ -29,7 +28,7 @@ class BaseElectricityPriceSensor(SensorEntity):
     )
     _attr_device_class = SensorDeviceClass.MONETARY
 
-    # True for sensors of the market price, before VAT, taxes and tariffs
+    # True for sensors of the market price, before VAT, tariffs and taxes
     _use_raw = False
 
     # Exclude large interval price arrays from database to prevent bloat
@@ -241,63 +240,108 @@ class BaseElectricityPriceSensor(SensorEntity):
                     error_info["code"] = self.coordinator.data._error_code
                 attrs["error"] = error_info
 
-        # Interval prices of both days, for automations and charts
-        data = self.coordinator.data
-        today = dt_util.now().astimezone(self._target_timezone).date()
-        days = {
-            "today_interval_prices": (
-                data.today_interval_prices,
-                data.today_raw_prices,
-                today,
-            ),
-            "tomorrow_interval_prices": (
-                data.tomorrow_interval_prices,
-                data.tomorrow_raw_prices,
-                today + timedelta(days=1),
-            ),
-        }
-        for name, (prices, raw_prices, day) in days.items():
-            # A market price sensor lists the market price itself (Issue #131)
+        # Add interval prices in list format with datetime objects (v1.5.0)
+        # Format: [{"time": datetime object, "value": float}, ...]
+        # External integrations (EV Smart Charging) expect this format
+
+        # Get target timezone (interval keys are area-local; see _target_timezone)
+        target_tz = self._target_timezone
+
+        # Convert today's prices from HH:MM dict to list of datetime objects
+        if self.coordinator.data and self.coordinator.data.today_interval_prices:
+            today_prices = self.coordinator.data.today_interval_prices
+            today_raw_prices = self.coordinator.data.today_raw_prices
             if self._use_raw:
-                prices, raw_prices = raw_prices, {}
-            attrs[name] = self._price_list(prices, day, raw_prices)
+                today_prices = today_raw_prices
+
+            if isinstance(today_prices, dict) and today_prices:
+                now = dt_util.now().astimezone(target_tz)
+                today_date = now.date()
+
+                today_list = []
+                for hhmm_key in sorted(today_prices.keys()):
+                    try:
+                        hour, minute = parse_interval_key(hhmm_key)
+                        dt = datetime(
+                            today_date.year,
+                            today_date.month,
+                            today_date.day,
+                            hour,
+                            minute,
+                            0,
+                            tzinfo=target_tz,
+                        )
+                        price = today_prices[hhmm_key]
+                        raw_price = today_raw_prices.get(hhmm_key)
+
+                        entry = {
+                            "time": dt,  # datetime object (not ISO string!)
+                            "value": round(float(price), 4),
+                        }
+
+                        # Add raw_value if available (Issue #40)
+                        if raw_price is not None:
+                            entry["raw_value"] = round(float(raw_price), 4)
+
+                        today_list.append(entry)
+                    except (ValueError, AttributeError) as e:
+                        _LOGGER.warning(f"Failed to convert interval {hhmm_key}: {e}")
+                        continue
+
+                attrs["today_interval_prices"] = today_list
+            else:
+                attrs["today_interval_prices"] = []
+        else:
+            attrs["today_interval_prices"] = []
+
+        # Convert tomorrow's prices from HH:MM dict to list of datetime objects
+        if self.coordinator.data and self.coordinator.data.tomorrow_interval_prices:
+            tomorrow_prices = self.coordinator.data.tomorrow_interval_prices
+            tomorrow_raw_prices = self.coordinator.data.tomorrow_raw_prices
+            if self._use_raw:
+                tomorrow_prices = tomorrow_raw_prices
+
+            if isinstance(tomorrow_prices, dict) and tomorrow_prices:
+                now = dt_util.now().astimezone(target_tz)
+                tomorrow_date = (now + timedelta(days=1)).date()
+
+                tomorrow_list = []
+                for hhmm_key in sorted(tomorrow_prices.keys()):
+                    try:
+                        hour, minute = parse_interval_key(hhmm_key)
+                        dt = datetime(
+                            tomorrow_date.year,
+                            tomorrow_date.month,
+                            tomorrow_date.day,
+                            hour,
+                            minute,
+                            0,
+                            tzinfo=target_tz,
+                        )
+                        price = tomorrow_prices[hhmm_key]
+                        raw_price = tomorrow_raw_prices.get(hhmm_key)
+
+                        entry = {
+                            "time": dt,  # datetime object (not ISO string!)
+                            "value": round(float(price), 4),
+                        }
+
+                        # Add raw_value if available (Issue #40)
+                        if raw_price is not None:
+                            entry["raw_value"] = round(float(raw_price), 4)
+
+                        tomorrow_list.append(entry)
+                    except (ValueError, AttributeError) as e:
+                        _LOGGER.warning(f"Failed to convert interval {hhmm_key}: {e}")
+                        continue
+
+                attrs["tomorrow_interval_prices"] = tomorrow_list
+            else:
+                attrs["tomorrow_interval_prices"] = []
+        else:
+            attrs["tomorrow_interval_prices"] = []
 
         return attrs
-
-    def _price_list(
-        self,
-        prices: Dict[str, float],
-        day: date,
-        raw_prices: Optional[Dict[str, float]] = None,
-    ) -> List[Dict[str, Any]]:
-        """Convert a day's prices to the list format EV Smart Charging expects.
-
-        Args:
-            prices: Prices by interval key ("HH:MM", with "_1" and "_2" for the hour
-                that repeats when the clocks go back)
-            day: Date of the prices
-            raw_prices: Market prices (Issue #40), added as "raw_value"
-
-        Returns:
-            Entries with "time" (datetime object, not a string) and "value"
-        """
-        price_list = []
-        # The second pass of a repeated hour comes after the whole first one
-        for key in sorted(prices, key=lambda key: (key[:2], key.endswith("_2"), key)):
-            try:
-                start = time(*parse_interval_key(key), fold=int(key.endswith("_2")))
-                entry = {
-                    "time": datetime.combine(day, start, self._target_timezone),
-                    "value": round(float(prices[key]), 4),
-                }
-                raw_price = raw_prices.get(key) if raw_prices else None
-                if raw_price is not None:
-                    entry["raw_value"] = round(float(raw_price), 4)
-            except (TypeError, ValueError) as e:
-                _LOGGER.debug("Skipping interval %s: %s", key, e)
-                continue
-            price_list.append(entry)
-        return price_list
 
     async def async_added_to_hass(self):
         """When entity is added to hass."""
