@@ -237,6 +237,7 @@ async def async_setup_entry(
             "Current Market Price",
             get_current_market_price,
             get_base_attrs,
+            use_raw=True,
         )
     )
 

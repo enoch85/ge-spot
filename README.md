@@ -126,6 +126,7 @@ For complete area mappings, see [const/areas.py](custom_components/ge_spot/const
 | `sensor.gespot_price_difference_{area}` | Current vs average (absolute) |
 | `sensor.gespot_price_percentage_{area}` | Current vs average (%) |
 | `sensor.gespot_hourly_average_price_{area}` | Current hour's average |
+| `sensor.gespot_current_market_price_{area}` | Current interval's market price, before VAT, tariffs and taxes |
 | `sensor.gespot_tomorrow_average_price_{area}` | Tomorrow's average |
 | `sensor.gespot_tomorrow_peak_price_{area}` | Tomorrow's peak |
 | `sensor.gespot_tomorrow_off_peak_price_{area}` | Tomorrow's off-peak |
@@ -295,6 +296,8 @@ Interval prices are exposed via sensor attributes for automations and charts:
 | `time` | Start of the interval, a datetime. Its text in a template has a space instead of the `T` |
 | `value` | Final price (VAT, tariffs, taxes applied) |
 | `raw_value` | Market spot price (currency/unit converted only) |
+
+In the lists of `sensor.gespot_current_market_price_{area}`, `value` is the market price too, so it equals `raw_value`.
 
 **Price Formula:**
 ```

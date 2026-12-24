@@ -14,6 +14,7 @@ from custom_components.ge_spot.const import DOMAIN, Config
 from custom_components.ge_spot.coordinator import UnifiedPriceCoordinator
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch, MagicMock
+from custom_components.ge_spot.sensor import electricity
 from custom_components.ge_spot.sensor.base import BaseElectricityPriceSensor
 from custom_components.ge_spot.coordinator.data_models import IntervalPriceData
 from custom_components.ge_spot.timezone.service import TimezoneService
@@ -410,6 +411,36 @@ async def test_interval_starts_follow_displayed_intervals_across_dst(hass, zone,
     assert len(starts) == expected
     assert all(b - a == timedelta(minutes=15) for a, b in zip(starts, starts[1:]))
     assert all(int(key[3:]) % 15 == 0 for key in keys)
+
+
+async def test_market_price_sensor_lists_the_market_price(hass: HomeAssistant) -> None:
+    """Issue #131: only value differs from the other sensors, raw_value stays."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={Config.AREA: "NL", Config.CURRENCY: "EUR"}
+    )
+    data = IntervalPriceData(
+        today_interval_prices={"00:00": 0.29},
+        today_raw_prices={"00:00": 0.13},
+        tomorrow_interval_prices={"00:00": 0.31},
+        tomorrow_raw_prices={"00:00": 0.15},
+    )
+    coordinator = MagicMock(area="NL", currency="EUR", data=data)
+    coordinator._tz_service.target_timezone = dt_util.UTC
+    hass.data[DOMAIN] = {entry.entry_id: coordinator}
+    sensors = []
+    await electricity.async_setup_entry(hass, entry, sensors.extend)
+
+    lists = {}
+    for sensor in sensors:
+        attrs = sensor.extra_state_attributes
+        lists[sensor.entity_id] = [
+            (row["value"], row["raw_value"])
+            for day in ("today_interval_prices", "tomorrow_interval_prices")
+            for row in attrs.get(day, [])
+        ]
+    market = lists["sensor.gespot_current_market_price_nl"]
+    assert market == [(0.13, 0.13), (0.15, 0.15)]
+    assert lists["sensor.gespot_current_price_nl"] == [(0.29, 0.13), (0.31, 0.15)]
 
 
 @pytest.mark.asyncio

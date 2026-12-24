@@ -34,6 +34,7 @@ class PriceValueSensor(BaseElectricityPriceSensor):
         additional_attrs: Optional[
             Callable[[Dict[str, Any]], Dict[str, Any]]
         ] = None,  # Added parameter
+        use_raw: bool = False,
     ):
         """Initialize the sensor."""
         # Ensure config_data is a dictionary before passing to super().__init__
@@ -43,6 +44,7 @@ class PriceValueSensor(BaseElectricityPriceSensor):
         super().__init__(coordinator, config_data, sensor_type, name_suffix)
         self._value_fn = value_fn
         self._additional_attrs = additional_attrs
+        self._use_raw = use_raw
 
     @property
     def native_value(self):
@@ -418,7 +420,6 @@ class HourlyAverageSensor(PriceValueSensor):
                 VAT/taxes/tariffs) instead of the all-in prices (Issue #70)
         """
         self._day_offset = day_offset
-        self._use_raw = use_raw
 
         # Create value extraction function
         def extract_value(data):
@@ -454,6 +455,7 @@ class HourlyAverageSensor(PriceValueSensor):
             name_suffix,
             extract_value,
             get_hourly_attrs,
+            use_raw=use_raw,
         )
 
     def _calculate_hourly_averages(self, data: Dict[str, Any]) -> Dict[str, float]:

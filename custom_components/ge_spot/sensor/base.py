@@ -28,6 +28,9 @@ class BaseElectricityPriceSensor(SensorEntity):
     )
     _attr_device_class = SensorDeviceClass.MONETARY
 
+    # True for sensors of the market price, before VAT, tariffs and taxes
+    _use_raw = False
+
     # Exclude large interval price arrays from database to prevent bloat
     # These are operational data for automations, not historical data
     # The main sensor value (current_price) provides historical tracking
@@ -250,6 +253,8 @@ class BaseElectricityPriceSensor(SensorEntity):
         if self.coordinator.data and self.coordinator.data.today_interval_prices:
             today_prices = self.coordinator.data.today_interval_prices
             today_raw_prices = self.coordinator.data.today_raw_prices
+            if self._use_raw:
+                today_prices = today_raw_prices
 
             if isinstance(today_prices, dict) and today_prices:
                 now = dt_util.now().astimezone(target_tz)
@@ -295,6 +300,8 @@ class BaseElectricityPriceSensor(SensorEntity):
         if self.coordinator.data and self.coordinator.data.tomorrow_interval_prices:
             tomorrow_prices = self.coordinator.data.tomorrow_interval_prices
             tomorrow_raw_prices = self.coordinator.data.tomorrow_raw_prices
+            if self._use_raw:
+                tomorrow_prices = tomorrow_raw_prices
 
             if isinstance(tomorrow_prices, dict) and tomorrow_prices:
                 now = dt_util.now().astimezone(target_tz)
