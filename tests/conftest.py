@@ -26,22 +26,3 @@ def mock_hass():
     hass = MagicMock()
     hass.config.time_zone = "UTC"
     return hass
-
-
-@pytest.fixture
-def mock_config_entry():
-    """Provide a mock config entry."""
-    return MagicMock()
-
-
-# Import fixtures from specialized modules if needed
-# Try to import but don't fail if they don't exist yet
-try:
-    from .lib.fixtures.api_fixtures import *  # noqa
-except (ImportError, ModuleNotFoundError):
-    pass
-
-try:
-    from .lib.fixtures.data_fixtures import *  # noqa
-except (ImportError, ModuleNotFoundError):
-    pass
