@@ -517,33 +517,3 @@ class BasePriceParser(ABC):
         #     return None
 
         return sum(day_prices) / len(day_prices)
-
-    def calculate_peak_price(
-        self, interval_prices: Dict[str, float]
-    ) -> Optional[float]:
-        """Calculate the peak (maximum) price from interval prices.
-
-        Args:
-            interval_prices: Dictionary of interval prices
-
-        Returns:
-            Maximum price value or None
-        """
-        if not interval_prices:
-            return None
-        return max(interval_prices.values()) if interval_prices else None
-
-    def calculate_off_peak_price(
-        self, interval_prices: Dict[str, float]
-    ) -> Optional[float]:
-        """Calculate the off-peak (minimum) price from interval prices.
-
-        Args:
-            interval_prices: Dictionary of interval prices
-
-        Returns:
-            Minimum price value or None
-        """
-        if not interval_prices:
-            return None
-        return min(interval_prices.values()) if interval_prices else None

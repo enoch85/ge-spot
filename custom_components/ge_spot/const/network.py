@@ -42,7 +42,6 @@ class Network:
         SPECIAL_WINDOW_MIN_INTERVAL_MINUTES = (
             5  # Minimum time between fetches during special windows (more API-friendly)
         )
-        STANDARD_UPDATE_INTERVAL_MINUTES = 30  # Standard interval
         MISSING_HOURS_RETRY_INTERVAL_MINUTES = (
             5  # Minimum time between attempts to fill missing hours
         )
@@ -53,10 +52,6 @@ class Network:
         # Time conversion constants
         SECONDS_PER_MINUTE = 60  # Seconds in a minute (for time calculations)
         SECONDS_PER_HOUR = 3600  # Seconds in an hour (for time calculations)
-
-        # Retry cutoff time (stop retrying late at night)
-        RETRY_CUTOFF_TIME_HOUR = 23  # Hour to stop retrying (23:50)
-        RETRY_CUTOFF_TIME_MINUTE = 50  # Minute to stop retrying
 
         # Cache TTL for short-term caching (1 hour)
         CACHE_DEFAULT_TTL_SECONDS = 3600  # Default TTL for short-term cache entries
@@ -92,7 +87,6 @@ class Network:
 class ContentType:
     """Content type constants."""
 
-    JSON = "application/json"
     XML = "application/xml;charset=UTF-8"
     TEXT = "text/plain"
 

@@ -67,27 +67,3 @@ def unzip_single_file(
         raise zipfile.BadZipFile(f"Invalid ZIP file: {e}")
     except UnicodeDecodeError as e:
         raise ValueError(f"Could not decode file as UTF-8: {e}")
-
-
-def get_zip_info(zip_bytes: bytes) -> dict:
-    """
-    Get information about ZIP archive contents.
-
-    Args:
-        zip_bytes: ZIP file content as bytes
-
-    Returns:
-        Dictionary with:
-        - file_count: Number of files in archive
-        - files: List of file names
-        - total_size: Total uncompressed size in bytes
-    """
-    with zipfile.ZipFile(BytesIO(zip_bytes)) as zf:
-        files = zf.namelist()
-        total_size = sum(zf.getinfo(f).file_size for f in files)
-
-        return {
-            "file_count": len(files),
-            "files": files,
-            "total_size": total_size,
-        }
