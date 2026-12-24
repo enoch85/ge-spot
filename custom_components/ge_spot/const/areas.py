@@ -1,5 +1,7 @@
 """Area constants for GE-Spot integration."""
 
+from .currencies import Currency
+
 
 class Area:
     """Area code constants."""
@@ -138,6 +140,9 @@ class AreaMapping:
 
     # Nord Pool markets of the areas outside the common European day-ahead market
     NORDPOOL_MARKET = {"GB": "N2EX_DayAhead"}
+
+    # Nord Pool currencies of the areas that do not ask for EUR
+    NORDPOOL_CURRENCY = {"GB": Currency.GBP}
 
     # Nordpool areas display names
     NORDPOOL_AREAS = {

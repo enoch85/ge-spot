@@ -110,7 +110,7 @@ class NordpoolAPI(BasePriceAPI):
         )
         delivery_area = AreaMapping.NORDPOOL_DELIVERY.get(area, area)
         params = {
-            "currency": Currency.EUR,
+            "currency": AreaMapping.NORDPOOL_CURRENCY.get(area, Currency.EUR),
             "market": AreaMapping.NORDPOOL_MARKET.get(area, "DayAhead"),
             "deliveryArea": delivery_area,
         }
@@ -196,7 +196,7 @@ class NordpoolAPI(BasePriceAPI):
         return {
             "raw_data": raw_data_payload,
             "timezone": "Europe/Oslo",  # Nordpool API timezone
-            "currency": "EUR",  # Nordpool API currency
+            "currency": params["currency"],
             "area": area,  # Pass the area to the parser via this dict
             "delivery_area": delivery_area,  # Pass the delivery area for parser to use
             "source": self.source_type,  # Let the parser know the source

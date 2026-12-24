@@ -1,4 +1,4 @@
-"""Great Britain has its own market at Nord Pool, with a price for each hour."""
+"""Great Britain has its own market at Nord Pool, in GBP and with whole hours."""
 
 from datetime import datetime, timedelta, timezone
 from typing import List, Tuple
@@ -35,16 +35,17 @@ def test_old_entry_can_save_its_options(saved: List[str], shown: List[str]) -> N
 
 
 @pytest.mark.parametrize(
-    "now,area,market,delivery_area,minutes,days",
+    "now,area,market,delivery_area,currency,minutes,days",
     [
-        ("15:00", "GB", "N2EX_DayAhead", "UK", 60, (23, 24)),
+        ("15:00", "GB", "N2EX_DayAhead", "UK", "GBP", 60, (23, 24)),
         # Nord Pool's day has changed, the British one has not
-        ("23:10", "GB", "N2EX_DayAhead", "UK", 60, (23, 24)),
+        ("23:10", "GB", "N2EX_DayAhead", "UK", "GBP", 60, (23, 24)),
         (
             "15:00",
             "FI",
             "DayAhead",
             "FI",
+            "EUR",
             TimeInterval.get_interval_minutes(),
             (22, 23, 24),
         ),
@@ -58,6 +59,7 @@ async def test_prices_of_the_market(
     area: str,
     market: str,
     delivery_area: str,
+    currency: str,
     minutes: int,
     days: Tuple[int, ...],
 ) -> None:
@@ -74,7 +76,7 @@ async def test_prices_of_the_market(
             for m in range(0, 24 * 60, minutes)
         ]
         aioclient_mock.get(
-            f"{Network.URLs.NORDPOOL}?currency=EUR&date=2026-12-{day}"
+            f"{Network.URLs.NORDPOOL}?currency={currency}&date=2026-12-{day}"
             f"&market={market}&deliveryArea={delivery_area}",
             json={"multiAreaEntries": entries},
         )
@@ -85,6 +87,7 @@ async def test_prices_of_the_market(
     api = NordpoolAPI({"area": area}, session=async_get_clientsession(hass))
     result = api.parser.parse(await api.fetch_raw_data(area))
     assert result["interval_raw"] == expected
+    assert result["currency"] == currency
 
 
 def test_first_hour_in_finland() -> None:
