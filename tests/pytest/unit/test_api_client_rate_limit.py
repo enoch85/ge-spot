@@ -1,6 +1,7 @@
 """Handled upstream failures stay quiet; authentication failures remain visible."""
 
 import logging
+from typing import Dict, List, Tuple
 from unittest.mock import MagicMock
 
 import aiohttp
@@ -8,6 +9,7 @@ import pytest
 
 from custom_components.ge_spot.api.base.api_client import ApiClient
 from custom_components.ge_spot.api.energy_charts import EnergyChartsAPI
+from custom_components.ge_spot.api.entsoe import EntsoeAPI
 from custom_components.ge_spot.const.network import Network
 from custom_components.ge_spot.coordinator.fallback_manager import FallbackManager
 
@@ -73,6 +75,12 @@ def no_retry_pause(monkeypatch):
     monkeypatch.setattr(
         Network.Defaults, "TRANSIENT_RETRY_DELAY_SECONDS", 0, raising=False
     )
+
+
+@pytest.fixture(autouse=True)
+def nothing_logged_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the errors that other tests logged out of this one."""
+    monkeypatch.setattr(ApiClient, "_logged_errors", {}, raising=False)
 
 
 async def test_429_not_logged_as_error(caplog):
@@ -183,3 +191,39 @@ async def test_energy_charts_recovers_from_one_server_error():
 
     assert result["raw_data"]["today"]["price"] == [70]
     assert session.requests == 2
+
+
+REJECTED = ["status 401", "Check your API key"]
+
+
+@pytest.mark.parametrize(
+    "config,answers",
+    [
+        (
+            {"api_key": "example"},
+            [(401, REJECTED), (401, []), (403, ["status 403"]), (401, [])]
+            + [(200, []), (401, REJECTED)],
+        ),
+        ({}, [(401, ["add your API key"]), (401, [])]),
+    ],
+)
+async def test_each_failure_is_logged_once_until_it_works(
+    caplog: pytest.LogCaptureFixture,
+    config: Dict[str, str],
+    answers: List[Tuple[int, List[str]]],
+) -> None:
+    """Without a valid API key every fetch fails in the same way."""
+    manager = FallbackManager()
+    for status, expected in answers:
+        caplog.clear()
+        body = "<Publication_MarketDocument/>" if status == 200 else ""
+        session = _FakeSession(_FakeResponse(status, body, "application/xml"))
+        api = EntsoeAPI(config=config, session=session)
+        with caplog.at_level(logging.DEBUG):
+            await manager.fetch_with_fallback([api], "SE4", session=session)
+
+        logged = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(logged) == len(expected)
+        for record, text in zip(logged, expected):
+            assert text in record.getMessage()
+            assert not record.exc_info

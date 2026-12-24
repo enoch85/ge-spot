@@ -3,7 +3,7 @@
 import json
 import logging
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any, ClassVar, Dict, Optional, Set
 import aiohttp
 
 from ...const.network import Network
@@ -13,6 +13,10 @@ _LOGGER = logging.getLogger(__name__)
 
 class ApiClient:
     """Generic API client with improved error handling."""
+
+    # Statuses in the log for each URL, until it works again. Shared, because every
+    # fetch makes its own client.
+    _logged_errors: ClassVar[Dict[str, Set[int]]] = {}
 
     def __init__(self, session: aiohttp.ClientSession, pool_size: int = 10):
         """Initialize the API client.
@@ -35,9 +39,6 @@ class ApiClient:
         self._semaphore = asyncio.Semaphore(pool_size)
         self._timeout = aiohttp.ClientTimeout(total=Network.Defaults.HTTP_TIMEOUT)
         self._headers = {"User-Agent": "GE-Spot/1.0", "Accept": "application/json"}
-        self._consecutive_error_counts = {}
-        self._rate_limit_detected = {}
-        self._server_error_detected = {}
 
     async def get(
         self,
@@ -186,9 +187,6 @@ class ApiClient:
                 ) as response:
                     # Check for HTTP errors
                     if response.status != 200:
-                        # Track consecutive errors for rate limit detection
-                        self._track_error_response(url, response.status)
-
                         if response.status == 429:
                             # The coordinator reports sustained loss of usable prices.
                             _LOGGER.debug(
@@ -202,9 +200,18 @@ class ApiClient:
                                 f"fall back: {url}"
                             )
                         else:
-                            _LOGGER.error(
-                                f"API request failed with status {response.status}: {url}"
+                            logged = self._logged_errors.setdefault(url, set())
+                            _LOGGER.log(
+                                (
+                                    logging.DEBUG
+                                    if response.status in logged
+                                    else logging.ERROR
+                                ),
+                                "API request failed with status %s: %s",
+                                response.status,
+                                url,
                             )
+                            logged.add(response.status)
 
                         transient = (
                             response.status in Network.Defaults.TRANSIENT_HTTP_STATUSES
@@ -235,8 +242,7 @@ class ApiClient:
                                 "transient": transient,
                             }
 
-                    # Success - reset error tracking
-                    self._reset_error_tracking(url)
+                    self._logged_errors.pop(url, None)
 
                     # Process successful response based on format parameter or content type
                     if response_format:
@@ -280,59 +286,6 @@ class ApiClient:
                     "message": f"Unexpected error: {str(e)}",
                     "url": url,
                 }
-
-    def _track_error_response(self, url: str, status_code: int) -> None:
-        """Track consecutive error responses for rate limit detection.
-
-        Args:
-            url: The URL that failed
-            status_code: HTTP status code
-        """
-        url_key = url.split("?")[0]  # Use base URL without params
-
-        if status_code == 429:
-            # Explicit rate limiting
-            if url_key not in self._rate_limit_detected:
-                _LOGGER.debug(
-                    f"Rate limit detected (HTTP 429) for {url_key}. "
-                    f"Integration will automatically retry later."
-                )
-            self._rate_limit_detected[url_key] = True
-        elif status_code in (502, 503, 504):
-            # Reset transient upstream failure tracking on the next success.
-            if url_key not in self._server_error_detected:
-                _LOGGER.debug(
-                    f"Upstream temporarily unavailable (HTTP {status_code}) for "
-                    f"{url_key}. Transient; integration will retry / fall back."
-                )
-            self._server_error_detected[url_key] = True
-        elif status_code == 404:
-            # Track missing resources without guessing their cause.
-            self._consecutive_error_counts[url_key] = (
-                self._consecutive_error_counts.get(url_key, 0) + 1
-            )
-            if self._consecutive_error_counts[url_key] >= 3:
-                if url_key not in self._rate_limit_detected:
-                    _LOGGER.debug(
-                        f"Repeated 404 errors for {url_key} "
-                        f"({self._consecutive_error_counts[url_key]} consecutive). "
-                        f"Integration will retry later."
-                    )
-                self._rate_limit_detected[url_key] = True
-
-    def _reset_error_tracking(self, url: str) -> None:
-        """Reset error tracking for a URL after successful request.
-
-        Args:
-            url: The URL that succeeded
-        """
-        url_key = url.split("?")[0]
-        if url_key in self._consecutive_error_counts:
-            del self._consecutive_error_counts[url_key]
-        if url_key in self._rate_limit_detected:
-            del self._rate_limit_detected[url_key]
-        if url_key in self._server_error_detected:
-            del self._server_error_detected[url_key]
 
     async def close(self) -> None:
         """No-op: the aiohttp session is injected and owned by the caller.

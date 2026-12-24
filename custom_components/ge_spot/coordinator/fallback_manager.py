@@ -1,6 +1,6 @@
 import logging
 import asyncio
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Set
 
 # Import BasePriceAPI from its specific module
 from ..api.base.base_price_api import BasePriceAPI
@@ -12,6 +12,11 @@ _LOGGER = logging.getLogger(__name__)
 
 class FallbackManager:
     """Manages fetching data with fallback logic and exponential timeout."""
+
+    def __init__(self) -> None:
+        """Initialize the fallback manager."""
+        # Sources whose error is in the log, until they work again
+        self._logged_errors: Set[str] = set()
 
     async def fetch_with_fallback(
         self,
@@ -81,6 +86,7 @@ class FallbackManager:
                         )
                         data["data_source"] = source_name
                         data["attempted_sources"] = attempted_sources
+                        self._logged_errors.discard(source_name)
                         return data
                     else:
                         _LOGGER.debug(
@@ -111,10 +117,19 @@ class FallbackManager:
                         break
 
                 except Exception as e:
-                    _LOGGER.warning(
-                        f"[{area}] '{source_name}' error on attempt {attempt + 1}: {e}",
-                        exc_info=True,
+                    _LOGGER.log(
+                        (
+                            logging.DEBUG
+                            if source_name in self._logged_errors
+                            else logging.WARNING
+                        ),
+                        "[%s] '%s' failed: %s",
+                        area,
+                        source_name,
+                        e,
                     )
+                    self._logged_errors.add(source_name)
+                    _LOGGER.debug("The error of '%s'", source_name, exc_info=True)
                     last_exception = e
                     # On unexpected error, don't retry this source, move to next
                     break
