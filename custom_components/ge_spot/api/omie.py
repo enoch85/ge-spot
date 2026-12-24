@@ -65,7 +65,7 @@ class OmieAPI(BasePriceAPI):
         response_text = await client.fetch(
             url,
             timeout=Network.Defaults.HTTP_TIMEOUT,
-            encoding="iso-8859-1",  # OMIE uses ISO-8859-1 encoding for Spanish text
+            encoding="iso-8859-1",  # Decodes any file; OMIE also sends UTF-8
             response_format="text",
         )
 
@@ -131,30 +131,17 @@ class OmieAPI(BasePriceAPI):
             # Convert to UTC if it's not already (coordinator may pass local timezone)
             reference_time = reference_time.astimezone(timezone.utc)
 
-        # Check if we need to fetch yesterday's data due to timezone offset
-        # OMIE returns data in Europe/Madrid timezone
-        extended_ranges = self.needs_extended_date_range(
-            "Europe/Madrid", reference_time
-        )
-
-        _LOGGER.debug(
-            f"OMIE timezone check for {area}: need_yesterday={extended_ranges['need_yesterday']}, "
-            f"need_tomorrow={extended_ranges['need_tomorrow']}"
-        )
-
-        today_date = reference_time.date()
-        tomorrow_date = today_date + timedelta(days=1)
-        yesterday_date = today_date - timedelta(days=1)
-
-        # Fetch yesterday's data if needed for timezone offset
-        raw_yesterday = None
-        if extended_ranges["need_yesterday"]:
-            _LOGGER.debug(
-                f"[OMIE API] Fetching yesterday's data for timezone offset: {yesterday_date}"
+        local_tz_name = self.get_timezone_for_area(area)
+        local_tz = get_timezone_object(local_tz_name)
+        if not local_tz:
+            _LOGGER.warning(
+                f"[OmieAPI] Could not get timezone object for {local_tz_name}, defaulting to UTC for time check."
             )
-            raw_yesterday = await self._fetch_omie_file(client, yesterday_date)
-            if raw_yesterday:
-                _LOGGER.info(f"Successfully fetched yesterday's OMIE data for {area}")
+            local_tz = timezone.utc
+
+        now_local = reference_time.astimezone(local_tz)
+        today_date = now_local.date()
+        tomorrow_date = today_date + timedelta(days=1)
 
         raw_today = await self._fetch_omie_file(client, today_date)
 
@@ -165,15 +152,6 @@ class OmieAPI(BasePriceAPI):
             return None
 
         raw_tomorrow = None
-        local_tz_name = self.get_timezone_for_area(area)
-        local_tz = get_timezone_object(local_tz_name)
-        if not local_tz:
-            _LOGGER.warning(
-                f"[OmieAPI] Could not get timezone object for {local_tz_name}, defaulting to UTC for time check."
-            )
-            local_tz = timezone.utc
-
-        now_local = reference_time.astimezone(local_tz)
         release_hour_local = 14
         failure_check_hour_local = 16
 
@@ -196,19 +174,11 @@ class OmieAPI(BasePriceAPI):
                 f"[OmieAPI] Not attempting to fetch tomorrow's ({tomorrow_date}) data yet (before {release_hour_local}:00 {local_tz_name})."
             )
 
-        raw_data_payload = {
-            "today": raw_today,
-            "tomorrow": raw_tomorrow,
-        }
-
-        # Add yesterday's data if fetched (for timezone offset handling)
-        if raw_yesterday:
-            raw_data_payload["yesterday"] = raw_yesterday
-
         return {
-            "raw_data": raw_data_payload,
+            "raw_data": {"today": raw_today, "tomorrow": raw_tomorrow},
             "area": area,
-            "timezone": local_tz_name,
+            # The columns follow Madrid time, also in the Portuguese row.
+            "timezone": TimezoneName.EUROPE_MADRID,
             "currency": Currency.EUR,
             "source": self.source_type,
             "fetched_at": datetime.now(timezone.utc).isoformat(),

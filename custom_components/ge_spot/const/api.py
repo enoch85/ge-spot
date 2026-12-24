@@ -23,8 +23,14 @@ class Omie:
     """OMIE API constants."""
 
     DEFAULT_AREA = Area.ES
-    PRICE_FIELD_ES = "Precio marginal en el sistema español (EUR/MWh)"
-    PRICE_FIELD_PT = "Precio marginal en el sistema portugués (EUR/MWh)"
+    # Cut before the accents: OMIE switches between ISO-8859-1 and UTF-8.
+    PRICE_FIELD_ES = "Precio marginal en el sistema espa"
+    PRICE_FIELD_PT = "Precio marginal en el sistema portugu"
+
+    # Quarter-hour files, published since October 2025, start with this column.
+    QUARTER_HOUR_COLUMN = "H1Q1"
+    INTERVAL_MINUTES = 15
+    HOURLY_INTERVAL_MINUTES = 60
 
 
 class Stromligning:

@@ -711,7 +711,7 @@ flowchart TD
 | Source | Native | Output |
 |--------|--------|--------|
 | ENTSO-E/Nordpool/Energy-Charts/Strømligning | 15-60 min | 96 intervals/day |
-| OMIE | 60 min | Expanded to 15-min |
+| OMIE | 15 min | 96 intervals/day |
 | AEMO/Amber | 30 min | Expanded to 15-min |
 | ComEd | 5 min | Aggregated to 15-min |
 

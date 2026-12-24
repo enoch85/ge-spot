@@ -3,10 +3,11 @@
 import logging
 import json
 from io import StringIO
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ...const.api import Omie
 from ...const.sources import Source
 from ...const.currencies import Currency
 from ..base.price_parser import BasePriceParser
@@ -66,11 +67,7 @@ class OmieParser(BasePriceParser):
             )
             return result
 
-        # --- Parsing Logic for Yesterday, Today and Tomorrow ---
-        # Process yesterday (for timezone offset), today and tomorrow data
-        days_to_parse = ["yesterday", "today", "tomorrow"]
-
-        for day_key in days_to_parse:
+        for day_key in ("today", "tomorrow"):
             raw_text = raw_data_payload.get(day_key)
             if raw_text and isinstance(raw_text, str):
                 _LOGGER.debug(f"[OmieParser] Parsing data for '{day_key}'.")
@@ -105,19 +102,6 @@ class OmieParser(BasePriceParser):
         if not result["interval_raw"]:
             _LOGGER.warning(
                 "[OmieParser] Parsing completed, but no interval prices were extracted from any provided data."
-            )
-        else:
-            # OMIE provides hourly data (60-minute intervals)
-            # Expand to target interval (typically 15 minutes) by replicating hourly values
-            _LOGGER.debug(
-                f"[OmieParser] Expanding {len(result['interval_raw'])} hourly prices to 15-minute intervals"
-            )
-            result["interval_raw"] = convert_to_target_intervals(
-                source_prices=result["interval_raw"],
-                source_interval_minutes=60,  # OMIE provides hourly data
-            )
-            _LOGGER.debug(
-                f"[OmieParser] After expansion: {len(result['interval_raw'])} interval prices"
             )
 
         return result
@@ -178,7 +162,11 @@ class OmieParser(BasePriceParser):
                     "[OmieParser/_parse_json] JSON data found, but not in expected PVPC format."
                 )
 
-            result["interval_raw"].update(interval_prices)
+            result["interval_raw"].update(
+                convert_to_target_intervals(
+                    interval_prices, Omie.HOURLY_INTERVAL_MINUTES
+                )
+            )
             _LOGGER.debug(
                 f"[OmieParser/_parse_json] Parsed {len(interval_prices)} prices from JSON."
             )
@@ -235,14 +223,9 @@ class OmieParser(BasePriceParser):
                 return
 
             # 2. Find the relevant price line based on area
-            price_line_prefix_es = "Precio marginal en el sistema español"
-            price_line_prefix_pt = "Precio marginal en el sistema portugués"
-            target_prefix = (
-                price_line_prefix_pt if area.upper() == "PT" else price_line_prefix_es
-            )
-            fallback_prefix = (
-                price_line_prefix_es if area.upper() == "PT" else price_line_prefix_pt
-            )
+            target_prefix, fallback_prefix = Omie.PRICE_FIELD_ES, Omie.PRICE_FIELD_PT
+            if area.upper() == "PT":
+                target_prefix, fallback_prefix = fallback_prefix, target_prefix
 
             for i, line in enumerate(lines):
                 stripped_line = line.strip()
@@ -276,7 +259,7 @@ class OmieParser(BasePriceParser):
             # 3. Parse the date
             try:
                 day, month, year = map(int, target_date_str.split("/"))
-                target_date = datetime(year, month, day).date()
+                midnight = datetime(year, month, day, tzinfo=local_tz)
             except ValueError:
                 _LOGGER.error(
                     f"[OmieParser/_parse_csv] Failed to parse found date string: {target_date_str}"
@@ -291,54 +274,34 @@ class OmieParser(BasePriceParser):
                 )
                 return
 
-            raw_prices = [
-                p.strip() for p in price_parts[1:25]
-            ]  # Prices are in columns 1 to 24 (0-indexed)
-            _LOGGER.debug(
-                f"[OmieParser/_parse_csv] Extracted {len(raw_prices)} raw price strings: {raw_prices}"
-            )
+            if Omie.QUARTER_HOUR_COLUMN in csv_data:
+                # Counted in UTC, because a clock change gives 92 or 100 columns.
+                midnight = midnight.astimezone(timezone.utc)
+                interval_minutes = Omie.INTERVAL_MINUTES
+                raw_prices = price_parts[1:]
+            else:
+                interval_minutes = Omie.HOURLY_INTERVAL_MINUTES
+                raw_prices = price_parts[1:25]
 
-            # 5. Combine date, hour (1-24), and prices
-            for hour_1_24, price_str in enumerate(raw_prices, 1):
+            # 5. Combine date, column (hour or quarter hour), and prices
+            for column, price_str in enumerate(raw_prices):
+                # Clean and parse price (allow comma, digits, minus)
+                cleaned_price_str = "".join(
+                    c for c in price_str if c.isdigit() or c in ",-"
+                )
                 try:
-                    if not price_str:
-                        _LOGGER.warning(
-                            f"[OmieParser/_parse_csv] Missing price for hour {hour_1_24}. Skipping."
-                        )
-                        continue
-
-                    # Clean and parse price (allow comma, digits, minus)
-                    cleaned_price_str = "".join(
-                        c for c in price_str if c.isdigit() or c == "," or c == "-"
-                    )
-                    if not cleaned_price_str or cleaned_price_str == "-":
-                        _LOGGER.warning(
-                            f"[OmieParser/_parse_csv] Invalid price string for hour {hour_1_24}: '{price_str}' -> '{cleaned_price_str}'. Skipping."
-                        )
-                        continue
                     price = float(cleaned_price_str.replace(",", "."))
-
-                    # Create timestamp
-                    hour_0_23 = hour_1_24 - 1
-                    dt_naive = datetime.combine(
-                        target_date, datetime.min.time().replace(hour=hour_0_23)
-                    )
-                    dt_local = dt_naive.replace(tzinfo=local_tz)
-                    dt_utc = dt_local.astimezone(timezone.utc)
-                    timestamp = dt_utc.isoformat()
-
-                    interval_prices[timestamp] = price
+                except ValueError:
                     _LOGGER.debug(
-                        f"[OmieParser/_parse_csv] Hour {hour_1_24}: Price={price}, Timestamp={timestamp}"
-                    )
-
-                except (ValueError, IndexError) as e:
-                    _LOGGER.warning(
-                        f"[OmieParser/_parse_csv] Error processing hour {hour_1_24} with price '{price_str}'. Error: {e}"
+                        f"[OmieParser/_parse_csv] Invalid price in column {column + 1}: '{price_str}'. Skipping."
                     )
                     continue
+                start = midnight + timedelta(minutes=interval_minutes * column)
+                interval_prices[start.astimezone(timezone.utc).isoformat()] = price
 
-            result["interval_raw"].update(interval_prices)
+            result["interval_raw"].update(
+                convert_to_target_intervals(interval_prices, interval_minutes)
+            )
             _LOGGER.debug(
                 f"[OmieParser/_parse_csv] Successfully parsed {len(interval_prices)} prices from OMIE file."
             )
