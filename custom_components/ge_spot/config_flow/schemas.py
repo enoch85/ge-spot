@@ -210,6 +210,11 @@ def get_options_schema(defaults, supported_sources, area):
 
     # Add source priority selection with header
     current_priority = defaults.get(Config.SOURCE_PRIORITY, supported_sources)
+    # An older entry can have a source that does not support its area any more
+    if not set(current_priority) <= set(supported_sources):
+        current_priority = [
+            source for source in current_priority if source in supported_sources
+        ] or supported_sources
     schema[
         vol.Optional(
             Config.SOURCE_PRIORITY,

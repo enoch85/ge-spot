@@ -109,6 +109,11 @@ class NordpoolAPI(BasePriceAPI):
             get_timezone_object(TimezoneName.EUROPE_OSLO)
         )
         delivery_area = AreaMapping.NORDPOOL_DELIVERY.get(area, area)
+        params = {
+            "currency": AreaMapping.NORDPOOL_CURRENCY.get(area, Currency.EUR),
+            "market": AreaMapping.NORDPOOL_MARKET.get(area, "DayAhead"),
+            "deliveryArea": delivery_area,
+        }
 
         _LOGGER.debug(
             f"Fetching Nordpool data for area: {area}, delivery area: {delivery_area}"
@@ -127,13 +132,9 @@ class NordpoolAPI(BasePriceAPI):
             yesterday = (reference_time - timedelta(days=1)).strftime(
                 TimeFormat.DATE_ONLY
             )
-            params_yesterday = {
-                "currency": Currency.EUR,
-                "date": yesterday,
-                "market": "DayAhead",
-                "deliveryArea": delivery_area,
-            }
-            yesterday_data = await client.fetch(self.base_url, params=params_yesterday)
+            yesterday_data = await client.fetch(
+                self.base_url, params={**params, "date": yesterday}
+            )
             _LOGGER.debug(
                 f"Fetched yesterday's data ({yesterday}) for timezone offset handling"
             )
@@ -142,14 +143,7 @@ class NordpoolAPI(BasePriceAPI):
         today_start, today_end = date_ranges[0]
         today = today_start.strftime(TimeFormat.DATE_ONLY)
 
-        params_today = {
-            "currency": Currency.EUR,
-            "date": today,
-            "market": "DayAhead",
-            "deliveryArea": delivery_area,
-        }
-
-        today_data = await client.fetch(self.base_url, params=params_today)
+        today_data = await client.fetch(self.base_url, params={**params, "date": today})
 
         # Try to fetch tomorrow's data if it's after 13:00 CET (when typically available)
         tomorrow_data = None
@@ -168,15 +162,11 @@ class NordpoolAPI(BasePriceAPI):
             tomorrow = (reference_time + timedelta(days=1)).strftime(
                 TimeFormat.DATE_ONLY
             )
-            params_tomorrow = {
-                "currency": Currency.EUR,
-                "date": tomorrow,
-                "market": "DayAhead",
-                "deliveryArea": delivery_area,
-            }
 
             async def fetch_tomorrow():
-                return await client.fetch(self.base_url, params=params_tomorrow)
+                return await client.fetch(
+                    self.base_url, params={**params, "date": tomorrow}
+                )
 
             def is_data_available(data):
                 # Check if data is a dict and has the expected structure
@@ -206,7 +196,7 @@ class NordpoolAPI(BasePriceAPI):
         return {
             "raw_data": raw_data_payload,
             "timezone": "Europe/Oslo",  # Nordpool API timezone
-            "currency": "EUR",  # Nordpool API currency
+            "currency": params["currency"],
             "area": area,  # Pass the area to the parser via this dict
             "delivery_area": delivery_area,  # Pass the delivery area for parser to use
             "source": self.source_type,  # Let the parser know the source

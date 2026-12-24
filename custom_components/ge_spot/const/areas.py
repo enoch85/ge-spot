@@ -1,5 +1,7 @@
 """Area constants for GE-Spot integration."""
 
+from .currencies import Currency
+
 
 class Area:
     """Area code constants."""
@@ -133,7 +135,14 @@ class AreaMapping:
         Area.DE_LU: "GER",  # Nord Pool uses "GER" for Germany-Luxembourg
         Area.NL: "NL",
         Area.PL: Area.PL,
+        "GB": "UK",
     }
+
+    # Nord Pool markets of the areas outside the common European day-ahead market
+    NORDPOOL_MARKET = {"GB": "N2EX_DayAhead"}
+
+    # Nord Pool currencies of the areas that do not ask for EUR
+    NORDPOOL_CURRENCY = {"GB": Currency.GBP}
 
     # Nordpool areas display names
     NORDPOOL_AREAS = {
@@ -161,6 +170,7 @@ class AreaMapping:
         Area.DE_LU: "DE-LU",  # Germany-Luxembourg bidding zone
         Area.NL: "NL",
         Area.PL: "PL",
+        "GB": "GB",
     }
 
     # Energi Data Service areas
@@ -217,7 +227,7 @@ class AreaMapping:
         Area.SE4: "10Y1001A1001A47J",  # Updated EIC code (was: 10YSE-4--------4)
         Area.CH: "10YCH-SWISSGRIDZ",
         # Other ENTSO-E Areas
-        "GB": "10Y1001A1001A59C",  # Updated to use IE(SEM) code - working!
+        "GB": "10Y1001A1001A59C",  # Ireland, so GB is not in ENTSOE_AREAS
         "IE(SEM)": "10Y1001A1001A59C",
         "AL": "10YAL-KESH-----5",  # Re-enabled with verified code
         "BA": "10YBA-JPCC-----D",  # Re-enabled with verified code
@@ -276,7 +286,6 @@ class AreaMapping:
         Area.SE4: "SE4",
         Area.CH: "CH",
         # Other ENTSO-E Areas
-        "GB": "GB",
         "IE(SEM)": "IE(SEM)",
         # "AL": "AL",  # No day-ahead data available
         # "BA": "BA",  # No day-ahead data available
