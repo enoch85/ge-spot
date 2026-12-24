@@ -3,11 +3,9 @@
 import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
-from zoneinfo import ZoneInfo
 
 from ...const.sources import Source
 from ...const.currencies import Currency
-from ...const.time import TimezoneName
 from ..base.price_parser import BasePriceParser
 from ...const.energy import EnergyUnit
 
@@ -117,10 +115,10 @@ class EnergiDataParser(BasePriceParser):
                     # Parse timestamp and ensure it's timezone-aware
                     dt = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
 
-                    # If datetime is naive (no timezone), localize it to Copenhagen time
+                    # TimeDK has no offset, and comes twice when the clocks go back
                     if dt.tzinfo is None:
-                        copenhagen_tz = ZoneInfo(TimezoneName.EUROPE_COPENHAGEN)
-                        dt = dt.replace(tzinfo=copenhagen_tz)
+                        dt = datetime.fromisoformat(record["TimeUTC"])
+                        dt = dt.replace(tzinfo=timezone.utc)
 
                     # Convert to UTC for consistent storage
                     dt_utc = dt.astimezone(timezone.utc)
@@ -136,7 +134,7 @@ class EnergiDataParser(BasePriceParser):
                     _LOGGER.warning(
                         f"Record missing TimeDK or DayAheadPriceDKK: {record}"
                     )
-            except (ValueError, TypeError) as e:
+            except (KeyError, ValueError, TypeError) as e:
                 _LOGGER.debug(f"Failed to parse Energi Data Service record: {e}")
 
         # Use interval prices directly - already in correct 15-minute format
