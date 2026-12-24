@@ -5,6 +5,8 @@ import asyncio
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
+import aiohttp
+
 from .base.api_client import ApiClient
 from ..utils.debug_utils import sanitize_sensitive_data
 from ..utils.date_range import generate_date_ranges  # Re-add this import
@@ -480,92 +482,26 @@ class EntsoeAPI(BasePriceAPI):
             return {}
 
 
-async def validate_api_key(api_key, area, session=None):
-    """Validate an API key by making a test request.
+async def validate_api_key(
+    api_key: str, area: str, session: aiohttp.ClientSession
+) -> bool:
+    """Check an API key with a request for the prices of the area.
 
     Args:
-        api_key: The ENTSO-E API key to validate
-        area: Area code to test with
-        session: Optional session for API requests
+        api_key: ENTSO-E API key
+        area: Area code
+        session: aiohttp client session
 
     Returns:
-        Boolean indicating if the API key is valid
+        False if ENTSO-E rejects the key. An outage is no reason to refuse it.
     """
+    # With the area in its config it would ask for the day before first
+    api = EntsoeAPI({"api_key": api_key}, session)
     try:
-        _LOGGER.info(f"Validating ENTSO-E API key for area {area}")
-
-        # Create a simple configuration for validation
-        config = {"area": area, "api_key": api_key}
-
-        # Create a temporary instance of the API
-        api = EntsoeAPI(config, session)
-
-        # Try to fetch data with minimal parameters
-        try:
+        async with asyncio.timeout(Network.Defaults.HTTP_TIMEOUT):
             await api.fetch_raw_data(area, session)
-            _LOGGER.info(f"API key validation successful for area {area}")
-            return True
-        except ValueError as e:
-            # Check specifically for the auth failure string raised in _fetch_data
-            if "ENTSO-E API authentication failed" in str(e):
-                _LOGGER.warning(f"API key validation failed: {e}")
-                return False
-            elif "No matching data found" in str(e):
-                # This is a valid key even if there's no data for this specific area
-                _LOGGER.info(f"API key is valid but no data found for area {area}")
-                return True
-            else:
-                # Try alternative areas if this one failed for non-auth, non-'no data' reasons
-                _LOGGER.warning(
-                    f"API key validation encountered an error with area {area}: {e}"
-                )
-
-                # Try alternative areas that are known to have good data availability
-                # These areas were identified in the improvements document
-                alternative_areas = ["DE-LU", "FR", "ES", "NL", "BE"]
-
-                # Skip the already tried area
-                if area in alternative_areas:
-                    alternative_areas.remove(area)
-
-                # Try each alternative area
-                for alt_area in alternative_areas:
-                    _LOGGER.info(
-                        f"Trying alternative area {alt_area} for API key validation"
-                    )
-                    try:
-                        # Create a new config and API instance for the alternative area
-                        alt_config = {"area": alt_area, "api_key": api_key}
-                        alt_api = EntsoeAPI(alt_config, session)
-                        await alt_api.fetch_raw_data(alt_area, session)
-                        _LOGGER.info(
-                            f"API key validation successful with alternative area {alt_area}"
-                        )
-                        return True
-                    except ValueError as alt_e:
-                        # Check specifically for auth failure with the alternative area
-                        if "ENTSO-E API authentication failed" in str(alt_e):
-                            _LOGGER.warning(
-                                f"API key validation failed with alternative area {alt_area}: {alt_e}"
-                            )
-                            return False
-                        elif "No matching data found" in str(alt_e):
-                            _LOGGER.info(
-                                f"API key is valid but no data found for alternative area {alt_area}"
-                            )
-                            return True
-                        else:
-                            _LOGGER.warning(
-                                f"Error with alternative area {alt_area}: {alt_e}"
-                            )
-                            continue  # Continue to the next alternative area
-
-                # If we get here, all attempts failed but not due to auth issues
-                # Assume key is valid if the error is not clearly an auth error
-                _LOGGER.info(
-                    "API key seems valid but encountered data retrieval issues with all tested areas"
-                )
-                return True
-    except Exception as e:
-        _LOGGER.error(f"Error validating ENTSO-E API key: {e}")
+    except TimeoutError:
+        _LOGGER.debug("ENTSO-E took too long to check the API key")
+    except ValueError:
         return False
+    return True

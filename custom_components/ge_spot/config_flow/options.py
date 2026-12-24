@@ -5,6 +5,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import OptionsFlow, ConfigEntry
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from ..const import DOMAIN
 from ..const.config import Config
@@ -43,48 +44,22 @@ class GSpotOptionsFlow(OptionsFlow):
 
         if user_input is not None:
             try:
-                # Find existing API key from this or other entries
-                existing_api_key = await self._find_existing_api_key(Source.ENTSOE)
-
                 # Handle API key updates if present in user input
                 if f"{Source.ENTSOE}_api_key" in user_input:
-                    api_key = user_input[f"{Source.ENTSOE}_api_key"]
-
-                    # If field is empty but we have an existing key, preserve it
-                    if not api_key and existing_api_key:
-                        api_key = existing_api_key
-
-                    # Save/update the API key if we have one
+                    # It is saved in entry.data, not in the options
+                    api_key = user_input.pop(f"{Source.ENTSOE}_api_key")
+                    if not api_key:
+                        # Keep the known key, which can be the one of another entry
+                        api_key = await self._find_existing_api_key(Source.ENTSOE)
+                    elif api_key != self._data.get(Config.API_KEY):
+                        valid_key = await entsoe.validate_api_key(
+                            api_key, self._area, async_get_clientsession(self.hass)
+                        )
+                        if not valid_key:
+                            self._errors[f"{Source.ENTSOE}_api_key"] = "invalid_api_key"
+                            return await self._show_form()
                     if api_key:
-                        # Only validate and save if key has changed
-                        if api_key != self._data.get(Config.API_KEY, ""):
-                            # Validate key directly using entsoe module
-                            valid_key = await entsoe.validate_api_key(
-                                api_key, self._area
-                            )
-
-                            if valid_key:
-                                # Update self._data so subsequent updates see it
-                                self._data[Config.API_KEY] = api_key
-                            else:
-                                self._errors[f"{Source.ENTSOE}_api_key"] = (
-                                    "invalid_api_key_in_options"
-                                )
-                                return await self._show_form()
-                        else:
-                            # Key unchanged, but ensure it's in entry.data
-                            if Config.API_KEY not in self._data and api_key:
-                                updated_data = dict(self._data)
-                                updated_data[Config.API_KEY] = api_key
-                                self.hass.config_entries.async_update_entry(
-                                    self.hass.config_entries.async_get_entry(
-                                        self.entry_id
-                                    ),
-                                    data=updated_data,
-                                )
-
-                    # Remove the API key field from options to avoid duplication
-                    user_input.pop(f"{Source.ENTSOE}_api_key")
+                        self._data[Config.API_KEY] = api_key
 
                 # Convert VAT from percentage to decimal if present
                 if Config.VAT in user_input:
