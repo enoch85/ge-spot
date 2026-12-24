@@ -3,13 +3,14 @@
 import logging
 import math
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ..utils.exchange_service import ExchangeRateService
 from ..const.config import Config
+from ..const.currencies import Currency
 from ..const.defaults import Defaults
 from ..const.display import DisplayUnit
 from ..const.time import TimeInterval
@@ -101,6 +102,8 @@ class DataProcessor:
             Config.ADDITIONAL_TARIFF, Defaults.ADDITIONAL_TARIFF
         )
         self.energy_tax = config.get(Config.ENERGY_TAX, Defaults.ENERGY_TAX)
+        # From Strømligning, per interval in DKK/kWh. Replace the two settings above.
+        self.tariffs: Dict[str, float] = {}
         self.display_unit = config.get(Config.DISPLAY_UNIT, Defaults.DISPLAY_UNIT)
         self.use_subunit = self.display_unit == DisplayUnit.CENTS
         # Use Defaults.PRECISION instead of DEFAULT_PRICE_PRECISION
@@ -377,12 +380,14 @@ class DataProcessor:
             f"to {self.target_currency}"
         )
 
+        tariffs_today, tariffs_tomorrow = await self._convert_tariffs()
         if normalized_today:
             converted_today, raw_today, rate, rate_ts = (
                 await self._currency_converter.convert_interval_prices(
                     interval_prices=normalized_today,
                     source_currency=input_source_currency,
                     source_unit=source_unit,
+                    tariffs=tariffs_today,
                 )
             )
             final_today_prices = converted_today
@@ -397,6 +402,7 @@ class DataProcessor:
                     interval_prices=normalized_tomorrow,
                     source_currency=input_source_currency,
                     source_unit=source_unit,
+                    tariffs=tariffs_tomorrow,
                 )
             )
             final_tomorrow_prices = converted_tomorrow
@@ -695,6 +701,19 @@ class DataProcessor:
             processed_result, self._tz_service
         )
         return price_data
+
+    async def _convert_tariffs(self) -> List[Dict[str, float]]:
+        """Bring today's and tomorrow's tariffs to the keys and the unit of the prices."""
+        days = self._tz_converter.split_into_today_tomorrow(
+            self._tz_converter.normalize_interval_prices(self.tariffs)
+        )
+        converted = [
+            await self._currency_converter.convert_interval_prices(
+                day, Currency.DKK, EnergyUnit.KWH
+            )
+            for day in days
+        ]
+        return [raw for _, raw, _, _ in converted]
 
     def _get_parser(self, source_name: str) -> Optional[BasePriceParser]:
         """Get the appropriate parser instance based on the source name."""

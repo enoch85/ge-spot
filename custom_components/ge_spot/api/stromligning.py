@@ -1,6 +1,7 @@
 """API handler for Stromligning.dk."""
 
 import logging
+from contextlib import suppress
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 import aiohttp
@@ -12,7 +13,9 @@ from .parsers.stromligning_parser import StromligningParser
 from ..utils.date_range import generate_date_ranges
 from .base.base_price_api import BasePriceAPI
 from ..const.api import Stromligning
+from ..const.errors import PriceFetchError
 from ..const.network import Network
+from ..const.time import TimeInterval
 from ..const.config import Config
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,7 +75,7 @@ class StromligningAPI(BasePriceAPI):
             raw_api_response = await self._fetch_data(client, area, reference_time)
 
             if not raw_api_response:
-                _LOGGER.warning(
+                _LOGGER.debug(
                     f"StromligningAPI._fetch_data returned empty for area {area}"
                 )
                 # Return an empty structure but include essential keys for downstream checks
@@ -124,25 +127,16 @@ class StromligningAPI(BasePriceAPI):
             # Convert to UTC if it's not already (coordinator may pass local timezone)
             reference_time = reference_time.astimezone(timezone.utc)
 
-        # Retrieve supplier from configuration using the constant
-        supplier = self.config.get(Config.CONF_STROMLIGNING_SUPPLIER)
-        if not supplier:
-            _LOGGER.error(
-                f"Stromligning supplier ({Config.CONF_STROMLIGNING_SUPPLIER}) is not configured. Please update the integration options."
-            )
-            return {}
-
         # Generate date ranges for today (Stromligning only provides current day data)
         date_ranges = generate_date_ranges(reference_time, Source.STROMLIGNING)
         today_start, today_end = date_ranges[0]
 
         _LOGGER.debug(
-            f"Fetching Stromligning data for area: {area}, supplier: {supplier}, date range: {today_start} to {today_end}"
+            f"Fetching Stromligning data for area: {area}, date range: {today_start} to {today_end}"
         )
 
-        # Fetch from the API - Use priceArea and add supplier
         try:
-            url = f"{self._get_base_url()}?priceArea={area}&supplier={supplier}"
+            url = f"{self._get_base_url()}?priceArea={area}"
             response = await client.fetch(
                 url,
                 timeout=Network.Defaults.HTTP_TIMEOUT,
@@ -150,26 +144,22 @@ class StromligningAPI(BasePriceAPI):
 
             # Check for API-level errors reported in the JSON response
             if isinstance(response, dict) and response.get("error"):
-                _LOGGER.error(
-                    f"Stromligning API returned an error for area {area}, supplier {supplier}: {response.get('message', 'Unknown error')}"
+                _LOGGER.debug(
+                    f"Stromligning API returned an error for area {area}: {response.get('message', 'Unknown error')}"
                 )
                 return {}
 
             if not response or not isinstance(response, dict):
                 _LOGGER.warning(
-                    f"Unexpected or empty Stromligning data format received for area {area}, supplier {supplier}"
+                    f"Unexpected or empty Stromligning data format received for area {area}"
                 )
                 return {}
 
-            _LOGGER.debug(
-                f"Successfully fetched Stromligning data for area {area}, supplier {supplier}"
-            )
+            _LOGGER.debug(f"Successfully fetched Stromligning data for area {area}")
             return response
 
         except Exception as e:
-            _LOGGER.error(
-                f"Error fetching data from Stromligning for area {area}, supplier {supplier}: {e}"
-            )
+            _LOGGER.error(f"Error fetching data from Stromligning for area {area}: {e}")
             return {}
 
     async def parse_raw_data(self, raw_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -234,3 +224,80 @@ class StromligningAPI(BasePriceAPI):
         """
         # Stromligning uses the same parser regardless of area
         return StromligningParser()
+
+
+async def validate_supplier(
+    supplier: str, area: str, session: aiohttp.ClientSession
+) -> bool:
+    """Check that a grid company exists and belongs to the price area.
+
+    Args:
+        supplier: ID of the grid company
+        area: Area code (DK1, DK2)
+        session: aiohttp client session
+
+    Returns:
+        Whether it does
+
+    Raises:
+        PriceFetchError: If the list of grid companies is not available
+    """
+    suppliers = await ApiClient(session=session).fetch(
+        Network.URLs.STROMLIGNING_SUPPLIERS,
+        timeout=Network.Defaults.RETRY_BASE_TIMEOUT,
+    )
+    known = set()
+    with suppress(KeyError, TypeError):
+        known = {(item["id"], item["priceArea"]) for item in suppliers}
+    if not known:
+        raise PriceFetchError(f"no suppliers in the answer: {str(suppliers)[:200]}")
+    return (supplier, area) in known
+
+
+async def fetch_tariffs(
+    supplier: str, area: str, session: aiohttp.ClientSession
+) -> Dict[str, float]:
+    """Fetch the tariffs and the tax for customers of a grid company.
+
+    Args:
+        supplier: ID of the grid company
+        area: Area code (DK1, DK2)
+        session: aiohttp client session
+
+    Returns:
+        Dictionary of tariffs per interval in DKK/kWh without VAT, for a week ahead
+
+    Raises:
+        PriceFetchError: If the answer is not usable
+    """
+    response = await ApiClient(session=session).fetch(
+        Network.URLs.STROMLIGNING,
+        params={
+            "priceArea": area,
+            "supplierId": supplier,
+            "forecast": "true",
+            "aggregation": "1h",
+        },
+        timeout=Network.Defaults.RETRY_BASE_TIMEOUT,
+    )
+    tariffs = {}
+    with suppress(AttributeError, KeyError, TypeError, ValueError):
+        tariffs = StromligningParser().parse_tariffs(response)
+    if not covers_now(tariffs):
+        raise PriceFetchError(f"no tariffs in the answer: {str(response)[:200]}")
+    return tariffs
+
+
+def covers_now(tariffs: Dict[str, float]) -> bool:
+    """Check that there is a tariff for the present interval.
+
+    Args:
+        tariffs: Dictionary of tariffs per interval
+
+    Returns:
+        Whether there is one
+    """
+    now = datetime.now(timezone.utc)
+    step = TimeInterval.get_interval_minutes()
+    start = now.replace(minute=now.minute // step * step, second=0, microsecond=0)
+    return start.isoformat() in tariffs

@@ -33,12 +33,12 @@
       },
       "stromligning_config": {
         "title": "Strømligning Configuratie",
-        "description": "Voer uw Strømligning leveranciers-ID in",
+        "description": "Tel de tarieven van uw netbeheerder op bij de prijs (optioneel)",
         "data": {
           "stromligning_supplier": "Strømligning Leveranciers-ID"
         },
         "data_description": {
-          "stromligning_supplier": "Voer uw leveranciers-ID in (bijv. rah_c). Volledige lijst: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md"
+          "stromligning_supplier": "Optioneel. Telt het nettarief, de tarieven van Energinet en de elektriciteitsbelasting op bij de prijs van elke bron, in plaats van 'Aanvullend Tarief' en 'Energiebelasting'. ID's van de netbeheerders: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md"
         }
       }
     },
@@ -47,7 +47,7 @@
       "error_sources_for_region": "Fout bij ophalen van bronnen voor regio",
       "api_key_required": "API-sleutel is vereist",
       "invalid_api_key": "Ongeldige API-sleutel. Controleer de sleutel of probeer het later opnieuw.",
-      "supplier_id_required": "Leveranciers-ID is vereist voor Strømligning",
+      "invalid_supplier_id": "Strømligning heeft in uw prijsgebied geen leverancier met deze ID. Controleer de ID of maak het veld leeg.",
       "api_creation_failed": "Kan geen API-verbinding maken. Probeer het opnieuw.",
       "unknown": "Onverwachte fout opgetreden"
     },
@@ -88,7 +88,7 @@
           "timezone_reference": "Kies welke tijdzone te gebruiken voor prijsweergave",
           "entsoe_api_key": "Vereist voor gebruik van ENTSO-E als gegevensbron",
           "clear_cache": "Wis de prijscache om nieuwe gegevens op te halen",
-          "stromligning_supplier": "Volledige lijst: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md",
+          "stromligning_supplier": "Optioneel. Telt het nettarief, de tarieven van Energinet en de elektriciteitsbelasting op bij de prijs van elke bron, in plaats van 'Aanvullend Tarief' en 'Energiebelasting'. ID's van de netbeheerders: https://github.com/enoch85/ge-spot/blob/main/docs/stromligning.md",
           "export_enabled": "Schakel aparte sensoren in voor export-/terugleveringsprijzen (voor prosumenten die elektriciteit verkopen)",
           "export_multiplier": "Vermenigvuldiger toegepast op spotprijs voor export (bijv. 0,1 voor 10% van spotprijs)",
           "export_offset": "Offset toegevoegd na vermenigvuldiger (kan negatief zijn).\nVoer in dezelfde eenheid in als Prijs Weergaveformaat.",
@@ -99,6 +99,7 @@
     "error": {
       "invalid_api_key": "Ongeldige API-sleutel. Controleer de sleutel of probeer het later opnieuw.",
       "api_creation_failed": "Kan geen API-verbinding maken. Probeer het opnieuw.",
+      "invalid_supplier_id": "Strømligning heeft in uw prijsgebied geen leverancier met deze ID. Controleer de ID of maak het veld leeg.",
       "cache_cleared": "Prijscache succesvol gewist!",
       "cache_clear_failed": "Kan prijscache niet wissen. Probeer het opnieuw."
     }

@@ -347,18 +347,21 @@ class TestPriceDataHandling:
         """Test Stromligning parser extracts prices correctly."""
         parser = StromligningParser(timezone_service=timezone_service)
 
-        # Stromligning expects format: {"date": ISO, "price": {"value": float}}
+        # The spot price is in the details: price.value includes the tariffs
         test_data = {
             "prices": [
-                {"date": "2025-01-28T00:00:00Z", "price": {"value": 0.50}},
-                {"date": "2025-01-28T01:00:00Z", "price": {"value": 0.55}},
-                {"date": "2025-01-28T02:00:00Z", "price": {"value": 0.60}},
+                {
+                    "date": f"2025-01-28T0{hour}:00:00Z",
+                    "price": {"value": spot_price + 1},
+                    "details": {"electricity": {"value": spot_price}},
+                }
+                for hour, spot_price in enumerate((0.50, 0.55, 0.60))
             ]
         }
 
         result = parser.parse(test_data)
 
-        assert len(result["interval_raw"]) == 3, "Should have 3 interval prices"
+        assert list(result["interval_raw"].values()) == [0.50, 0.55, 0.60]
         assert result["currency"] == Currency.DKK, "Should use DKK currency"
 
 

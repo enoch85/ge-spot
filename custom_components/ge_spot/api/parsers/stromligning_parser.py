@@ -8,6 +8,7 @@ from typing import Dict, Any, Optional, List
 from ...const.sources import Source
 from ...const.currencies import Currency
 from ..base.price_parser import BasePriceParser
+from ..interval_expander import convert_to_target_intervals
 from ...const.energy import EnergyUnit  # Add this import
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,9 +41,6 @@ class StromligningParser(BasePriceParser):
             "timezone": "Europe/Copenhagen",
             "source_unit": EnergyUnit.KWH,  # Stromligning provides prices in kWh
         }
-
-        # Reset price components
-        self._price_components = {}
 
         # Check for valid data
         if not raw_data:
@@ -165,137 +163,42 @@ class StromligningParser(BasePriceParser):
         return metadata
 
     def _parse_price_list(self, prices: List[Dict], result: Dict[str, Any]) -> None:
-        """Parse price list from Stromligning API response.
+        """Read the spot price, which is all that the other sources have too.
 
         Args:
             prices: List of price data
             result: Result dictionary to update
         """
         for price_data in prices:
-            # Ensure essential keys exist
-            if (
-                "date" in price_data
-                and "price" in price_data
-                and isinstance(price_data["price"], dict)
-            ):
-                try:
-                    # Parse timestamp
-                    timestamp_str = price_data["date"]
-                    try:
-                        # ISO format
-                        dt = datetime.fromisoformat(
-                            timestamp_str.replace("Z", "+00:00")
-                        )
-                        # Create ISO formatted timestamp key
-                        interval_key = dt.isoformat()
-                        price_date = dt.date().isoformat()
+            try:
+                key = datetime.fromisoformat(price_data["date"]).isoformat()
+                spot_price = float(price_data["details"]["electricity"]["value"])
+            except (KeyError, TypeError, ValueError) as e:
+                _LOGGER.debug(f"Skipping price item {price_data}: {e!r}")
+                continue
+            result["interval_raw"][key] = spot_price
 
-                        # --- Price Extraction Logic Change ---
-                        # Prioritize the main price.value, similar to the old parser
-                        price_value = None
-                        if "value" in price_data["price"]:
-                            try:
-                                price_value = float(price_data["price"]["value"])
-                                _LOGGER.debug(
-                                    f"Using primary price.value for {interval_key}: {price_value}"
-                                )
-                            except (ValueError, TypeError):
-                                _LOGGER.warning(
-                                    f"Could not parse primary price value: {price_data['price'].get('value')} for {interval_key}"
-                                )
+    def parse_tariffs(self, raw_data: Dict[str, Any]) -> Dict[str, float]:
+        """Add up the grid tariff, Energinet's tariffs and the electricity tax.
 
-                        # Fallback to details.electricity.value if primary fails (less likely now)
-                        if (
-                            price_value is None
-                            and "details" in price_data
-                            and isinstance(price_data["details"], dict)
-                        ):
-                            if "electricity" in price_data["details"] and isinstance(
-                                price_data["details"]["electricity"], dict
-                            ):
-                                electricity = price_data["details"]["electricity"]
-                                if "value" in electricity:
-                                    try:
-                                        price_value = float(electricity["value"])
-                                        _LOGGER.debug(
-                                            f"Using fallback electricity.value as price for {interval_key}: {price_value}"
-                                        )
-                                    except (ValueError, TypeError):
-                                        _LOGGER.warning(
-                                            f"Could not parse fallback electricity value: {electricity.get('value')} for {interval_key}"
-                                        )
-                        # --- End Price Extraction Logic Change ---
-
-                        if price_value is not None:
-                            # Store original price value in DKK/kWh
-                            result["interval_raw"][
-                                interval_key
-                            ] = price_value  # Store raw price in DKK/kWh
-                            _LOGGER.debug(
-                                f"Storing raw price for {interval_key}: {price_value} DKK/kWh"
-                            )
-                        else:
-                            _LOGGER.warning(
-                                f"No valid price found in Stromligning data for hour {interval_key}"
-                            )
-
-                        # Extract price components from details for internal storage/debugging
-                        if "details" in price_data and isinstance(
-                            price_data["details"], dict
-                        ):
-                            self._price_components[interval_key] = {}
-                            for component_name, component_data in price_data[
-                                "details"
-                            ].items():
-                                if (
-                                    isinstance(component_data, dict)
-                                    and "value" in component_data
-                                ):
-                                    try:
-                                        component_value = float(component_data["value"])
-                                        self._price_components[interval_key][
-                                            component_name
-                                        ] = component_value
-                                    except (ValueError, TypeError):
-                                        _LOGGER.debug(
-                                            f"Could not parse component '{component_name}' value: {component_data.get('value')} for {interval_key}"
-                                        )
-
-                                # Handle nested components like transmission
-                                elif isinstance(component_data, dict):
-                                    for sub_name, sub_data in component_data.items():
-                                        if (
-                                            isinstance(sub_data, dict)
-                                            and "value" in sub_data
-                                        ):
-                                            try:
-                                                sub_value = float(sub_data["value"])
-                                                self._price_components[interval_key][
-                                                    f"{component_name}.{sub_name}"
-                                                ] = sub_value
-                                            except (ValueError, TypeError):
-                                                _LOGGER.debug(
-                                                    f"Could not parse nested component '{component_name}.{sub_name}' value: {sub_data.get('value')} for {interval_key}"
-                                                )
-                    except (ValueError, TypeError) as e:
-                        _LOGGER.debug(
-                            f"Failed to parse Stromligning timestamp: {timestamp_str} - {e}"
-                        )
-                except Exception as e:  # Catch broader errors during item processing
-                    _LOGGER.warning(
-                        f"Failed to process price item: {price_data}. Error: {e}",
-                        exc_info=True,
-                    )
-            else:
-                _LOGGER.debug(f"Skipping invalid price item structure: {price_data}")
-
-    def get_price_components(self) -> Dict[str, Dict[str, float]]:
-        """Get price components extracted during parsing.
+        Args:
+            raw_data: Hourly API response for a grid company
 
         Returns:
-            Dictionary of price components per hour
+            Dictionary of tariffs per interval in DKK/kWh, without VAT
         """
-        return self._price_components
+        tariffs = {}
+        for price_data in raw_data["prices"]:
+            details = price_data["details"]
+            parts = [
+                details["distribution"],
+                details["transmission"]["systemTariff"],
+                details["transmission"]["netTariff"],
+                details["electricityTax"],
+            ]
+            key = datetime.fromisoformat(price_data["date"]).isoformat()
+            tariffs[key] = sum(part["value"] for part in parts)
+        return convert_to_target_intervals(tariffs, 60)
 
     def _parse_timestamp(self, timestamp_str: str) -> Optional[datetime]:
         """Parse timestamp from Stromligning format.

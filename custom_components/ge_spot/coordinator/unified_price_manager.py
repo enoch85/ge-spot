@@ -18,7 +18,7 @@ from ..const.defaults import Defaults
 from ..const.display import DisplayUnit
 from ..const.network import Network
 from ..const.time import TimeInterval, ValidationRetry, DSTTransitionType
-from ..const.errors import Errors, ErrorDetails
+from ..const.errors import Errors, ErrorDetails, PriceFetchError
 from ..api import get_sources_for_region
 from ..timezone.service import TimezoneService  # Added import
 from ..utils.exchange_service import ExchangeRateService, get_exchange_service
@@ -36,6 +36,7 @@ from ..api.energi_data import EnergiDataAPI
 from ..api.amber import AmberAPI
 from ..api.comed import ComedAPI
 from ..api.omie import OmieAPI
+from ..api import stromligning
 from ..api.stromligning import StromligningAPI
 
 _LOGGER = logging.getLogger(__name__)
@@ -164,6 +165,15 @@ class UnifiedPriceManager:
 
         # Configure source priorities and API class mappings
         self._configure_sources()
+
+        # Grid company whose tariffs go on top of every source's spot price
+        self._supplier = (
+            config.get(Config.CONF_STROMLIGNING_SUPPLIER)
+            if Source.STROMLIGNING in self._source_priority
+            else None
+        )
+        self._tariffs_updated = self._tariffs_asked = dt_util.utc_from_timestamp(0)
+        self._tariff_failures = 0
 
     def is_in_grace_period(self) -> bool:
         """Check if we're within the grace period after coordinator creation.
@@ -373,6 +383,64 @@ class UnifiedPriceManager:
                     "DataProcessor does not have _exchange_service attribute to set."
                 )
 
+    async def _ensure_tariffs(self) -> None:
+        """Get the tariffs of the configured grid company, once a day.
+
+        Until they are there, the user's own tariff and tax count.
+        """
+        if not self._supplier:
+            return
+        now = dt_util.utcnow()
+        known = self._data_processor.tariffs
+        covered = stromligning.covers_now(known)
+        if covered:
+            self._tariff_failures = 0
+            pause = timedelta(days=1)
+        else:
+            pause = timedelta(
+                minutes=Network.Defaults.MISSING_HOURS_RETRY_INTERVAL_MINUTES
+            )
+        if now < self._tariffs_asked + pause:
+            return
+        self._tariffs_asked = now
+
+        session = async_get_clientsession(self.hass)
+        try:
+            if not known and not await stromligning.validate_supplier(
+                self._supplier, self.area, session
+            ):
+                _LOGGER.warning(
+                    "[%s] Strømligning has no supplier '%s' in this price area. No "
+                    "tariffs are added until the supplier ID is changed in the options.",
+                    self.area,
+                    self._supplier,
+                )
+                self._supplier = None
+                return
+            tariffs = await stromligning.fetch_tariffs(
+                self._supplier, self.area, session
+            )
+        except PriceFetchError as e:
+            # A failed renewal costs nothing while the known tariffs last
+            if not covered:
+                self._tariff_failures += 1
+            sustained = self._tariff_failures == Network.Defaults.RETRY_COUNT
+            _LOGGER.log(
+                logging.WARNING if sustained else logging.DEBUG,
+                "[%s] Could not get the tariffs from Strømligning, retrying: %s",
+                self.area,
+                e,
+            )
+            return
+
+        self._tariff_failures = 0
+        # Without its forecast the answer ends before the known tariffs do
+        oldest = (now - timedelta(days=2)).isoformat()
+        self._data_processor.tariffs = {
+            key: value for key, value in (known | tariffs).items() if key > oldest
+        }
+        self._tariffs_updated = dt_util.utcnow()
+
     async def _schedule_health_check(self, run_immediately: bool = False):
         """Schedule daily health check for ALL sources during special hours.
 
@@ -569,6 +637,8 @@ class UnifiedPriceManager:
                 )
                 > tol
                 or abs(cached_price_data.applied_energy_tax - dp.energy_tax) > tol
+                or dt_util.parse_datetime(cached_price_data.fetched_at)
+                < self._tariffs_updated
             )
         except (TypeError, AttributeError):
             # Config values not comparable (e.g. mocked in tests, or missing):
@@ -613,6 +683,7 @@ class UnifiedPriceManager:
 
         # Ensure exchange service is initialized before fetching/processing
         await self._ensure_exchange_service()
+        await self._ensure_tariffs()
 
         # --- Decision to Fetch (using DataValidity) ---
         # Get current cache status to inform fetch decision

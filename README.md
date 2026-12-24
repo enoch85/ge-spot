@@ -47,7 +47,7 @@ The integration supports multiple price data sources with automatic fallback cap
 | **ENTSO-E** | Pan-European | Requires [API key](https://transparency.entsoe.eu/) |
 | **Energy-Charts** | European spot prices | DE, FR, NL, BE, AT, IT, ES, and more |
 | **Energi Data Service** | Denmark | DK1, DK2 |
-| **Strømligning** | Denmark | Includes grid fees and taxes |
+| **Strømligning** | Denmark | DK1, DK2, optionally [with grid tariffs and tax](docs/stromligning.md) |
 | **OMIE** | Iberian Peninsula | ES, PT |
 | **AEMO** | Australia | NSW, QLD, SA, TAS, VIC |
 | **ComEd** | Chicago area | Real-time pricing (5-min) |
@@ -158,6 +158,7 @@ See [docs/hourly_average_sensors.md](docs/hourly_average_sensors.md) for details
 | **Import Multiplier** | Scale spot price before fees (e.g., 0.107 for Belgian tariffs) |
 | **Additional Tariff** | Grid/transfer fees per kWh (applied before VAT) |
 | **Energy Tax** | Government levy per kWh (applied before VAT) |
+| **Strømligning Supplier ID** | Denmark: adds the tariffs of your grid company and the tax instead of the two settings above ([details](docs/stromligning.md)) |
 | **Display Format** | Decimal (0.15 EUR/kWh) or subunit (15 cents/kWh) |
 | **ENTSO-E API Key** | Required for ENTSO-E source ([register here](https://transparency.entsoe.eu/)) |
 | **Export Enabled** | Enable export/feed-in price sensors for prosumers |
