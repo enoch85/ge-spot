@@ -114,6 +114,17 @@ class TestRateLimiter:
             or "exceeds minimum interval" in reason
         )
 
+    def test_minimum_interval_of_the_source(self, base_time: datetime) -> None:
+        """Without a given interval, the one of the source applies."""
+        should_skip, reason = RateLimiter.should_skip_fetch(
+            last_fetched=base_time - timedelta(minutes=3),
+            current_time=base_time,
+            source=Source.COMED,
+        )
+
+        assert should_skip is True
+        assert "minimum: 5" in reason
+
     # ==========================================
     # Test: Exponential Backoff on Failures
     # ==========================================
