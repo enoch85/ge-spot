@@ -1,6 +1,7 @@
 """Unavailable forecasts must not delay or discard usable current prices."""
 
 from datetime import datetime, timezone
+from typing import List, Optional, Tuple
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -83,3 +84,46 @@ async def test_current_delivery_date_at_local_midnight(
     assert result and result["raw_data"]["today"]
     params = client.fetch.call_args.kwargs["params"]
     assert params.get("date", params.get("start", "").split("T")[0]) == delivery_date
+
+
+TODAY = {"TimeDK": "2026-10-13T00:00:00"}
+TOMORROW = {"TimeDK": "2026-10-14T00:00:00"}
+BOTH_DAYS = ("2026-10-13T00:00", "2026-10-15T00:00")
+TOMORROW_ONLY = ("2026-10-14T00:00", "2026-10-15T00:00")
+
+
+@pytest.mark.parametrize(
+    "hour,answers,today,tomorrow,requests",
+    [
+        (15, [[TODAY, None, TOMORROW]], [TODAY], [TOMORROW], [BOTH_DAYS]),
+        (15, [[TODAY], [TOMORROW]], [TODAY], [TOMORROW], [BOTH_DAYS, TOMORROW_ONLY]),
+        (10, [[TODAY]], [TODAY], None, [BOTH_DAYS]),
+        (15, [[None, TOMORROW]], None, None, [BOTH_DAYS]),
+        (15, [[]], None, None, [BOTH_DAYS]),
+    ],
+)
+async def test_energi_data_asks_for_both_days_at_once(
+    hour: int,
+    answers: List[list],
+    today: Optional[list],
+    tomorrow: Optional[list],
+    requests: List[Tuple[str, str]],
+) -> None:
+    """The API refuses a second request within a minute."""
+    fetch = AsyncMock(side_effect=[{"records": records} for records in answers])
+    client = MagicMock(fetch=fetch)
+    with (
+        freeze_time(f"2026-10-13T{hour}:00:00Z"),
+        patch(f"{EnergiDataAPI.__module__}.ApiClient", return_value=client),
+    ):
+        data = await EnergiDataAPI().fetch_raw_data("DK1", session=MagicMock())
+
+    if today:
+        assert data["raw_data"] == {
+            "today": {"records": today},
+            "tomorrow": tomorrow and {"records": tomorrow},
+        }
+    else:
+        assert data is None
+    params = [call.kwargs["params"] for call in fetch.await_args_list]
+    assert [(p["start"], p["end"]) for p in params] == requests
