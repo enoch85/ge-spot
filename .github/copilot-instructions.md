@@ -42,7 +42,7 @@ intervals = 96  # NEVER hardcode
 
 2. **Coordinator Layer** (`coordinator/`): `UnifiedPriceCoordinator` manages lifecycle
    - Source fallback (tries priority order, auto-switches on failure)
-   - Caching via `CacheManager` (TTL, persistence, deep copies to prevent mutation)
+   - Caching via `CacheManager` (TTL, in memory only, deep copies to prevent mutation)
    - Rate limiting (15min minimum between fetches per area)
 
 3. **Sensor Layer** (`sensor/`): Home Assistant entities
@@ -179,15 +179,15 @@ def test_mock_returns_structure():
 5. Verify `IntervalCalculator` generates HH:MM keys with correct spacing
 
 ### Cache Issues
-- Location: `.storage/` (configurable via `Config.CACHE_DIR`)
-- Clear: Delete cache files, restart Home Assistant
+- Location: in memory (`Defaults.PERSIST_CACHE` is off)
+- Clear: Reload the integration
 - Uses deep copies to prevent mutation (`cache_manager.py`)
 
 ## Key Files
 - Entry: `custom_components/ge_spot/__init__.py`
 - Coordinator: `coordinator/unified_price_manager.py`
 - Time config: `const/time.py` (defines `TimeInterval.DEFAULT`)
-- Interval calc: `utils/interval_calculator.py`
+- Interval calc: `timezone/interval_calculator.py`
 - Timezone: `timezone/timezone_converter.py`
 - API registry: `coordinator/unified_price_manager.py` (`_source_api_map`)
 

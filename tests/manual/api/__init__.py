@@ -11,10 +11,10 @@ as a command-line argument.
 
 Examples:
     # Test ENTSOE API for the SE3 area
-    python -m tests.python3.api.entsoe_test SE3
+    python -m tests.manual.api.entsoe_test SE3
 
     # Test Nordpool API for the FI area
-    python -m tests.python3.api.nordpool_test FI
+    python -m tests.manual.api.nordpool_test FI
 
 All tests can also be run using the master script:
     ./scripts/run_manual_tests.sh

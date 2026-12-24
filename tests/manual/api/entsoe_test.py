@@ -8,10 +8,10 @@ This script tests the full chain of the ENTSOE API:
 4. Displaying the results
 
 Usage:
-    python -m tests.python3.api.entsoe_test [area_code]
+    python -m tests.manual.api.entsoe_test [area_code]
 
 Example:
-    python -m tests.python3.api.entsoe_test SE3
+    python -m tests.manual.api.entsoe_test SE3
 """
 
 import asyncio
