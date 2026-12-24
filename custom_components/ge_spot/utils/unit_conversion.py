@@ -4,23 +4,8 @@ import logging
 from typing import Optional
 
 from ..const.energy import EnergyUnit
-from ..const.display import DisplayUnit
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def get_display_unit_multiplier(display_unit: str) -> int:
-    """Get the multiplier for converting to the display subunit (e.g. cents).
-
-    Args:
-        display_unit: The target display unit (e.g. DisplayUnit.CENTS).
-
-    Returns:
-        Multiplier (e.g. 100 for cents) or 1 if no subunit conversion needed.
-    """
-    if display_unit == DisplayUnit.CENTS:
-        return 100
-    return 1
 
 
 def convert_energy_price(
