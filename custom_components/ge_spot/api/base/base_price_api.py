@@ -5,6 +5,8 @@ from abc import ABC, abstractmethod
 from datetime import timezone
 from typing import Any, Dict, List, Optional
 
+from homeassistant.util import dt as dt_util
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -245,10 +247,10 @@ class BasePriceAPI(ABC):
         if not area:
             return result
 
-        # Get target timezone for the area
-        target_tz_str = Timezone.AREA_TIMEZONES.get(area)
-        if not target_tz_str:
-            return result
+        # Get target timezone, which is Home Assistant's for an area without its own
+        target_tz_str = Timezone.AREA_TIMEZONES.get(
+            area, str(dt_util.DEFAULT_TIME_ZONE)
+        )
 
         if reference_time is None:
             reference_time = datetime.now(timezone.utc)
