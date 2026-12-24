@@ -35,6 +35,8 @@ class BaseElectricityPriceSensor(SensorEntity):
         {
             "today_interval_prices",
             "tomorrow_interval_prices",
+            "export_today_prices",
+            "export_tomorrow_prices",
         }
     )
 
