@@ -444,21 +444,38 @@ async def test_market_price_sensor_lists_the_market_price(hass: HomeAssistant) -
 
 
 @pytest.mark.parametrize(
-    "now,day",
-    [("2026-10-24T12:00:00Z", "tomorrow"), ("2026-10-25T12:00:00Z", "today")],
+    "now,day,hourly_state",
+    [
+        ("2026-10-24T12:00:00Z", "tomorrow", None),
+        ("2026-10-25T00:20:00Z", "today", 1.5),
+        ("2026-10-25T01:20:00Z", "today", 3.5),
+    ],
 )
-def test_two_equal_hours_have_their_own_times(freezer, now: str, day: str) -> None:
-    """When the clocks go back, the lists give 02:00 to 03:00 twice, in order."""
+async def test_two_equal_hours_stay_apart(
+    hass: HomeAssistant, freezer, now: str, day: str, hourly_state: float | None
+) -> None:
+    """When the clocks go back, every sensor has 02:00 to 03:00 twice, in order."""
     freezer.move_to(now)
     keys = ["01:45", "02:00_1", "02:45_1", "02:00_2", "02:45_2", "03:00"]
-    data = IntervalPriceData(**{f"{day}_interval_prices": dict(zip(keys, range(6)))})
-    coordinator = MagicMock(data=data)
+    prices = {key: keys.index(key) for key in sorted(keys)}
+    data = IntervalPriceData(
+        **{f"{day}_interval_prices": prices, f"export_{day}_prices": prices},
+        target_timezone="Europe/Stockholm",
+    )
+    coordinator = MagicMock(area="SE4", currency="SEK", data=data)
     coordinator._tz_service.target_timezone = dt_util.get_time_zone("Europe/Stockholm")
-    config = {Config.AREA: "SE4", Config.CURRENCY: "SEK"}
-    sensor = BaseElectricityPriceSensor(coordinator, config, "current_price", "Price")
+    config = {Config.AREA: "SE4", Config.CURRENCY: "SEK", Config.EXPORT_ENABLED: True}
+    entry = MockConfigEntry(domain=DOMAIN, data=config)
+    hass.data[DOMAIN] = {entry.entry_id: coordinator}
+    sensors = []
+    await electricity.async_setup_entry(hass, entry, sensors.extend)
+    sensors = {sensor.entity_id: sensor for sensor in sensors}
 
-    prices = sensor.extra_state_attributes[f"{day}_interval_prices"]
-    assert [(row["time"].isoformat()[11:], row["value"]) for row in prices] == [
+    def rows(sensor: str, attribute: str) -> list[tuple[str, float]]:
+        attrs = sensors[f"sensor.gespot_{sensor}_se4"].extra_state_attributes
+        return [(str(row["time"])[-14:], row["value"]) for row in attrs[attribute]]
+
+    assert rows("current_price", f"{day}_interval_prices") == [
         ("01:45:00+02:00", 0),
         ("02:00:00+02:00", 1),
         ("02:45:00+02:00", 2),
@@ -466,6 +483,17 @@ def test_two_equal_hours_have_their_own_times(freezer, now: str, day: str) -> No
         ("02:45:00+01:00", 4),
         ("03:00:00+01:00", 5),
     ]
+    assert rows("hourly_average_price", f"{day}_hourly_prices") == [
+        ("01:00:00+02:00", 0),
+        ("02:00:00+02:00", 1.5),
+        ("02:00:00+01:00", 3.5),
+        ("03:00:00+01:00", 5),
+    ]
+    export = rows("export_current_price", f"export_{day}_prices")
+    assert export == list(zip(keys, range(6)))
+    assert (
+        sensors["sensor.gespot_hourly_average_price_se4"].native_value == hourly_state
+    )
 
 
 @pytest.mark.asyncio

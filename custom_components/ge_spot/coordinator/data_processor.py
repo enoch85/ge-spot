@@ -2,7 +2,7 @@
 
 import logging
 import math
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from homeassistant.core import HomeAssistant
@@ -22,7 +22,7 @@ from ..api.base.data_structure import PriceStatistics
 from ..timezone.timezone_converter import TimezoneConverter
 from ..price.currency_converter import CurrencyConverter
 from ..api.base.price_parser import BasePriceParser
-from .data_validity import DataValidity, calculate_data_validity, parse_interval_key
+from .data_validity import DataValidity, calculate_data_validity, get_interval_times
 from .data_models import IntervalPriceData
 
 # Parser imports for get_parser method
@@ -37,8 +37,6 @@ from ..api.parsers.comed_parser import ComedParser
 from ..api.parsers.amber_parser import AmberParser
 
 _LOGGER = logging.getLogger(__name__)
-
-# Note: parse_interval_key is imported from data_validity module above
 
 
 # NOTE: All API modules should return raw, unprocessed data in this standardized format:
@@ -760,74 +758,19 @@ class DataProcessor:
 
         # Find timestamps for min and max prices
         # Get the first occurrence of min/max values
-        min_timestamp = None
-        max_timestamp = None
-
-        # Get the target date based on day_offset
         now = dt_util.now()
         target_date = (now + timedelta(days=day_offset)).date()
-
-        for interval_key, price in interval_prices.items():
-            if price == min_price and min_timestamp is None:
-                # Convert HH:MM key to full timestamp using target date
-                try:
-                    # Use the validation function that handles DST suffixes
-                    hour, minute = parse_interval_key(interval_key)
-                    timestamp_dt = datetime.combine(
-                        target_date,
-                        datetime.min.time().replace(hour=hour, minute=minute),
-                    )
-                    # Make it timezone-aware using the HA timezone
-                    timestamp_dt = now.replace(
-                        year=target_date.year,
-                        month=target_date.month,
-                        day=target_date.day,
-                        hour=hour,
-                        minute=minute,
-                        second=0,
-                        microsecond=0,
-                    )
-                    min_timestamp = timestamp_dt.isoformat()
-                except (ValueError, AttributeError) as e:
-                    _LOGGER.warning(
-                        f"Failed to convert interval key '{interval_key}' to timestamp: {e}"
-                    )
-
-            if price == max_price and max_timestamp is None:
-                # Convert HH:MM key to full timestamp using target date
-                try:
-                    # Use the validation function that handles DST suffixes
-                    hour, minute = parse_interval_key(interval_key)
-                    timestamp_dt = datetime.combine(
-                        target_date,
-                        datetime.min.time().replace(hour=hour, minute=minute),
-                    )
-                    # Make it timezone-aware using the HA timezone
-                    timestamp_dt = now.replace(
-                        year=target_date.year,
-                        month=target_date.month,
-                        day=target_date.day,
-                        hour=hour,
-                        minute=minute,
-                        second=0,
-                        microsecond=0,
-                    )
-                    max_timestamp = timestamp_dt.isoformat()
-                except (ValueError, AttributeError) as e:
-                    _LOGGER.warning(
-                        f"Failed to convert interval key '{interval_key}' to timestamp: {e}"
-                    )
-
-            # Stop if we found both
-            if min_timestamp and max_timestamp:
-                break
+        times = get_interval_times(interval_prices, target_date, now.tzinfo)
+        first_times = {}
+        for interval_key, start in times.items():
+            first_times.setdefault(interval_prices[interval_key], start.isoformat())
 
         return PriceStatistics(
             avg=avg_price,
             min=min_price,
             max=max_price,
-            min_timestamp=min_timestamp,
-            max_timestamp=max_timestamp,
+            min_timestamp=first_times.get(min_price),
+            max_timestamp=first_times.get(max_price),
         )
 
     def _generate_empty_processed_result(self, data, error=None):
