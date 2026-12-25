@@ -7,7 +7,10 @@ from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 from custom_components.ge_spot.coordinator.data_models import IntervalPriceData
-from custom_components.ge_spot.coordinator.data_validity import DataValidity
+from custom_components.ge_spot.coordinator.data_validity import (
+    DataValidity,
+    calculate_data_validity,
+)
 from custom_components.ge_spot.api.base.data_structure import PriceStatistics
 
 
@@ -574,3 +577,17 @@ class TestEdgeCases:
         # Should not crash, return None
         assert data.current_price is None
         assert data.current_interval_key is None
+
+
+def test_data_ending_in_the_second_of_two_equal_hours() -> None:
+    """When the clocks go back, it ends there, and the first hour has prices left."""
+    tz = ZoneInfo("Europe/Stockholm")
+    now = datetime(2026, 10, 25, 2, 45, tzinfo=tz)
+
+    validity = calculate_data_validity({"02:30_2": 1.0}, {}, now, "02:45_1", str(tz))
+    assert validity.last_valid_interval.isoformat() == "2026-10-25T02:30:00+01:00"
+    assert validity.data_valid_until.isoformat() == "2026-10-25T02:45:00+01:00"
+
+    prices = {"02:45_1": 1.0, "02:30_2": 1.0}
+    validity = calculate_data_validity(prices, {}, now, "02:45_1", str(tz))
+    assert validity.intervals_remaining(now) > 0

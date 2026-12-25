@@ -5,7 +5,7 @@ replacing the old 'complete_data' boolean with clear timestamp-based validity.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Optional, Dict
 import logging
 import re
@@ -18,29 +18,31 @@ from ..const.time import TimeInterval
 _LOGGER = logging.getLogger(__name__)
 
 
-def parse_interval_key(interval_key: str) -> tuple[int, int]:
-    """Parse interval key to hour and minute, handling DST suffixes.
+def parse_interval_key(interval_key: str) -> tuple[int, int, str]:
+    """Parse interval key to hour, minute and DST suffix.
 
     Args:
         interval_key: Key in format "HH:MM" or "HH:MM_1" or "HH:MM_2"
 
     Returns:
-        Tuple of (hour, minute)
+        Tuple of (hour, minute, suffix). When the clocks go back, one hour comes
+        twice: the suffix is "_1" in its first pass and "_2" in the second, see
+        IntervalCalculator.get_key. In all other hours it is empty.
 
     Raises:
         ValueError: If key format is invalid
 
     Examples:
         >>> parse_interval_key("14:30")
-        (14, 30)
+        (14, 30, "")
         >>> parse_interval_key("02:15_1")
-        (2, 15)
+        (2, 15, "_1")
         >>> parse_interval_key("02:15_2")
-        (2, 15)
+        (2, 15, "_2")
     """
     # Match format: HH:MM optionally followed by _1 or _2
     # This is strict - only allows valid DST suffixes, not any arbitrary suffix
-    match = re.match(r"^(\d{1,2}):(\d{2})(?:_[12])?$", interval_key)
+    match = re.match(r"^(\d{1,2}):(\d{2})(_[12])?$", interval_key)
 
     if not match:
         raise ValueError(
@@ -56,7 +58,34 @@ def parse_interval_key(interval_key: str) -> tuple[int, int]:
     if not (0 <= minute <= 59):
         raise ValueError(f"Minute must be 0-59, got {minute}")
 
-    return hour, minute
+    return hour, minute, match.group(3) or ""
+
+
+def get_interval_times(
+    interval_prices: Dict[str, float], day: date, tz: tzinfo
+) -> Dict[str, datetime]:
+    """Get the start of each interval of a day from its key, first interval first.
+
+    Args:
+        interval_prices: Prices of the day {interval_key: price}
+        day: Date of the prices
+        tz: Timezone of the keys
+
+    Returns:
+        Start of each interval {interval_key: start}, in time order
+    """
+    times = {}
+    for interval_key in interval_prices:
+        try:
+            hour, minute, suffix = parse_interval_key(interval_key)
+        except ValueError as e:
+            # Malformed interval key - this IS a data problem
+            _LOGGER.warning(f"Malformed interval key '{interval_key}': {e}")
+            continue
+        start = time(hour, minute, fold=int(suffix == "_2"))
+        times[interval_key] = datetime.combine(day, start, tz)
+
+    return dict(sorted(times.items(), key=lambda item: item[1].timestamp()))
 
 
 @dataclass
@@ -231,9 +260,6 @@ def calculate_data_validity(
     # Tomorrow's same HH:MM is a different interval and cannot supply today's price.
     validity.has_current_interval = current_interval_key in interval_prices
 
-    # Find the last valid interval timestamp
-    all_intervals = []
-
     # Determine which timezone to use for localizing interval keys
     # The interval keys (e.g. "04:15") are ALREADY in the target timezone
     if target_timezone:
@@ -249,69 +275,32 @@ def calculate_data_validity(
             _LOGGER.warning(
                 f"Invalid target timezone '{target_timezone}': {e}. Falling back to HA timezone."
             )
-            tz = None
+            tz = dt_util.get_default_time_zone()
             today_date = now.date()
     else:
-        tz = None
+        tz = dt_util.get_default_time_zone()
         today_date = now.date()
 
-    # Parse today's intervals
-    for interval_key in interval_prices.keys():
-        try:
-            # Use the validation function that handles DST suffixes
-            hour, minute = parse_interval_key(interval_key)
-            interval_dt = datetime.combine(
-                today_date, datetime.min.time().replace(hour=hour, minute=minute)
-            )
-            # Make timezone aware using target timezone or HA timezone
-            if tz:
-                interval_dt = interval_dt.replace(tzinfo=tz)
-            else:
-                interval_dt = dt_util.as_local(interval_dt)
-            all_intervals.append(interval_dt)
-        except (ValueError, AttributeError) as e:
-            # Malformed interval key - this IS a data problem
-            _LOGGER.warning(f"Malformed interval key '{interval_key}': {e}")
-            continue
-
-    # Parse tomorrow's intervals
+    # Find the last valid interval timestamp
     tomorrow_date = today_date + timedelta(days=1)
-    for interval_key in tomorrow_interval_prices.keys():
-        try:
-            # Use the validation function that handles DST suffixes
-            hour, minute = parse_interval_key(interval_key)
-            interval_dt = datetime.combine(
-                tomorrow_date, datetime.min.time().replace(hour=hour, minute=minute)
-            )
-            # Make timezone aware using target timezone or HA timezone
-            if tz:
-                interval_dt = interval_dt.replace(tzinfo=tz)
-            else:
-                interval_dt = dt_util.as_local(interval_dt)
-            all_intervals.append(interval_dt)
-        except (ValueError, AttributeError) as e:
-            # Malformed interval key - this IS a data problem
-            _LOGGER.warning(f"Malformed interval key '{interval_key}': {e}")
-            continue
+    all_intervals = [
+        *get_interval_times(interval_prices, today_date, tz).values(),
+        *get_interval_times(tomorrow_interval_prices, tomorrow_date, tz).values(),
+    ]
 
     if all_intervals:
-        # Sort to find the last interval
-        all_intervals.sort()
-        validity.last_valid_interval = all_intervals[-1]
+        # The latest on the clock, because intervals_remaining counts by the clock too
+        validity.last_valid_interval = max(all_intervals)
 
-        # Add interval duration to get data_valid_until
+        # Add interval duration to get data_valid_until. The addition drops the fold
         interval_minutes = TimeInterval.get_interval_minutes()
-        validity.data_valid_until = validity.last_valid_interval + timedelta(
-            minutes=interval_minutes
-        )
+        validity.data_valid_until = (
+            validity.last_valid_interval + timedelta(minutes=interval_minutes)
+        ).replace(fold=validity.last_valid_interval.fold)
 
         # Check if we have minimum data (at least rest of today)
         # This means we have intervals from now until at least end of today
-        end_of_today = datetime.combine(today_date, datetime.max.time())
-        if tz:
-            end_of_today = end_of_today.replace(tzinfo=tz)
-        else:
-            end_of_today = dt_util.as_local(end_of_today)
+        end_of_today = datetime.combine(today_date, datetime.max.time(), tz)
 
         validity.has_minimum_data = (
             validity.has_current_interval

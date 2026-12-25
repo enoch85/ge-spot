@@ -443,6 +443,59 @@ async def test_market_price_sensor_lists_the_market_price(hass: HomeAssistant) -
     assert lists["sensor.gespot_current_price_nl"] == [(0.29, 0.13), (0.31, 0.15)]
 
 
+@pytest.mark.parametrize(
+    "now,day,hourly_state",
+    [
+        ("2026-10-24T12:00:00Z", "tomorrow", None),
+        ("2026-10-25T00:20:00Z", "today", 1.5),
+        ("2026-10-25T01:20:00Z", "today", 3.5),
+    ],
+)
+async def test_two_equal_hours_stay_apart(
+    hass: HomeAssistant, freezer, now: str, day: str, hourly_state: float | None
+) -> None:
+    """When the clocks go back, every sensor has 02:00 to 03:00 twice, in order."""
+    freezer.move_to(now)
+    keys = ["01:45", "02:00_1", "02:45_1", "02:00_2", "02:45_2", "03:00"]
+    prices = {key: keys.index(key) for key in sorted(keys)}
+    data = IntervalPriceData(
+        **{f"{day}_interval_prices": prices, f"export_{day}_prices": prices},
+        target_timezone="Europe/Stockholm",
+    )
+    coordinator = MagicMock(area="SE4", currency="SEK", data=data)
+    coordinator._tz_service.target_timezone = dt_util.get_time_zone("Europe/Stockholm")
+    config = {Config.AREA: "SE4", Config.CURRENCY: "SEK", Config.EXPORT_ENABLED: True}
+    entry = MockConfigEntry(domain=DOMAIN, data=config)
+    hass.data[DOMAIN] = {entry.entry_id: coordinator}
+    sensors = []
+    await electricity.async_setup_entry(hass, entry, sensors.extend)
+    sensors = {sensor.entity_id: sensor for sensor in sensors}
+
+    def rows(sensor: str, attribute: str) -> list[tuple[str, float]]:
+        attrs = sensors[f"sensor.gespot_{sensor}_se4"].extra_state_attributes
+        return [(str(row["time"])[-14:], row["value"]) for row in attrs[attribute]]
+
+    assert rows("current_price", f"{day}_interval_prices") == [
+        ("01:45:00+02:00", 0),
+        ("02:00:00+02:00", 1),
+        ("02:45:00+02:00", 2),
+        ("02:00:00+01:00", 3),
+        ("02:45:00+01:00", 4),
+        ("03:00:00+01:00", 5),
+    ]
+    assert rows("hourly_average_price", f"{day}_hourly_prices") == [
+        ("01:00:00+02:00", 0),
+        ("02:00:00+02:00", 1.5),
+        ("02:00:00+01:00", 3.5),
+        ("03:00:00+01:00", 5),
+    ]
+    export = rows("export_current_price", f"export_{day}_prices")
+    assert export == list(zip(keys, range(6)))
+    assert (
+        sensors["sensor.gespot_hourly_average_price_se4"].native_value == hourly_state
+    )
+
+
 @pytest.mark.asyncio
 async def test_sensor_platform_setup(hass, monkeypatch):
     """Test that sensor platform can be set up without errors."""

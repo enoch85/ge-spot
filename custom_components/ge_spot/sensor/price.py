@@ -3,7 +3,7 @@
 import logging
 from dataclasses import asdict
 from typing import Any, Dict, Optional, Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, UnitOfEnergy
@@ -17,6 +17,7 @@ from homeassistant.util.unit_conversion import EnergyConverter
 from .base import BaseElectricityPriceSensor
 from .consumption import WeightedAverageAccumulator
 from ..const.attributes import Attributes
+from ..coordinator.data_validity import parse_interval_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,17 +69,33 @@ class PriceValueSensor(BaseElectricityPriceSensor):
             additional = self._additional_attrs(self.coordinator.data)
             if additional:
                 # Keep essential additional attributes
-                # Include tomorrow_valid and export price lists for export sensors
-                essential_keys = {
-                    "tomorrow_valid",
-                    "export_today_prices",
-                    "export_tomorrow_prices",
-                }
+                essential_keys = {"tomorrow_valid"}
                 essential_attrs = {}
                 for key, value in additional.items():
                     if key in essential_keys:
                         essential_attrs[key] = value
                 attrs.update(essential_attrs)
+
+        return attrs
+
+
+class ExportPriceSensor(PriceValueSensor):
+    """Export price sensor that lists the export prices for automations."""
+
+    @property
+    def extra_state_attributes(self) -> Dict[str, Any]:
+        """Return the state attributes."""
+        attrs = super().extra_state_attributes
+
+        if data := self.coordinator.data:
+            for name, prices, day_offset in (
+                ("export_today_prices", data.export_today_prices, 0),
+                ("export_tomorrow_prices", data.export_tomorrow_prices, 1),
+            ):
+                attrs[name] = [
+                    {"time": key, "value": round(float(prices[key]), 4)}
+                    for key in self._interval_times(prices, day_offset)
+                ]
 
         return attrs
 
@@ -434,13 +451,13 @@ class HourlyAverageSensor(PriceValueSensor):
                 # area-local interval keys (HA's zone may differ from the area's).
                 now = dt_util.now().astimezone(self._target_timezone)
                 current_hour = f"{now.hour:02d}:00"
-                return hourly_prices.get(current_hour)
+                # The hour that comes twice when the clocks go back has two keys
+                current_pass = f"{current_hour}_{now.fold + 1}"
+                return hourly_prices.get(current_hour, hourly_prices.get(current_pass))
             else:
                 # For tomorrow: return first hour's average
-                sorted_hours = sorted(hourly_prices.keys())
-                if sorted_hours:
-                    return hourly_prices[sorted_hours[0]]
-                return None
+                first_hour = next(iter(self._interval_times(hourly_prices, 1)), None)
+                return hourly_prices.get(first_hour)
 
         # Create additional attributes function (not used, we override extra_state_attributes)
         def get_hourly_attrs(data):
@@ -482,75 +499,25 @@ class HourlyAverageSensor(PriceValueSensor):
                 else data.tomorrow_interval_prices
             )
 
-        if not interval_prices:
-            return {}
+        return self._average_by_hour(interval_prices)
 
-        # Group intervals by hour and calculate averages
+    @staticmethod
+    def _average_by_hour(interval_prices: Dict[str, float]) -> Dict[str, float]:
+        """Average the interval prices of each hour.
+
+        Returns:
+            Dictionary mapping the key of the hour's first interval to the average
+        """
         hourly_data = {}
         for interval_key, price in interval_prices.items():
             try:
-                # Extract hour from HH:MM format
-                hour = interval_key.split(":")[0]
-                hour_key = f"{hour}:00"
-
-                # Initialize list for this hour if needed
-                if hour_key not in hourly_data:
-                    hourly_data[hour_key] = []
-
-                # Add price to this hour's list
-                hourly_data[hour_key].append(float(price))
-            except (ValueError, AttributeError) as e:
+                hour, _, suffix = parse_interval_key(interval_key)
+                hour_key = f"{hour:02d}:00{suffix}"
+                hourly_data.setdefault(hour_key, []).append(float(price))
+            except ValueError as e:
                 _LOGGER.warning(f"Failed to process interval {interval_key}: {e}")
-                continue
 
-        # Calculate averages
-        hourly_averages = {}
-        for hour_key, prices in hourly_data.items():
-            if prices:
-                hourly_averages[hour_key] = sum(prices) / len(prices)
-
-        return hourly_averages
-
-    def _convert_hourly_to_list(
-        self, hourly_prices: Dict[str, float], base_date
-    ) -> list:
-        """Convert hourly prices dict to list format with datetime objects.
-
-        Args:
-            hourly_prices: Dictionary mapping hour (HH:00) to price
-            base_date: Date to use for datetime objects
-
-        Returns:
-            List of dicts with 'time' (datetime) and 'value' (float) keys
-        """
-        # Get target timezone (area-local interval keys, see _target_timezone)
-        target_tz = self._target_timezone
-
-        hourly_list = []
-        for hhmm_key in sorted(hourly_prices.keys()):
-            try:
-                hour = int(hhmm_key.split(":")[0])
-                dt_obj = datetime(
-                    base_date.year,
-                    base_date.month,
-                    base_date.day,
-                    hour,
-                    0,
-                    0,
-                    tzinfo=target_tz,
-                )
-                price = hourly_prices[hhmm_key]
-                hourly_list.append(
-                    {
-                        "time": dt_obj,
-                        "value": round(float(price), 4),
-                    }
-                )
-            except (ValueError, AttributeError) as e:
-                _LOGGER.warning(f"Failed to convert hourly interval {hhmm_key}: {e}")
-                continue
-
-        return hourly_list
+        return {key: sum(prices) / len(prices) for key, prices in hourly_data.items()}
 
     @property
     def extra_state_attributes(self):
@@ -560,14 +527,6 @@ class HourlyAverageSensor(PriceValueSensor):
 
         if not self.coordinator.data:
             return attrs
-
-        # Get target timezone for datetime conversion (area-local interval keys)
-        target_tz = self._target_timezone
-        now = dt_util.now().astimezone(target_tz)
-
-        # Calculate hourly averages for today and tomorrow
-        today_hourly = {}
-        tomorrow_hourly = {}
 
         # Get interval prices from coordinator data (properties). When use_raw
         # is set, use the base market prices (before VAT/taxes/tariffs).
@@ -581,49 +540,12 @@ class HourlyAverageSensor(PriceValueSensor):
             today_intervals = self.coordinator.data.today_interval_prices
             tomorrow_intervals = self.coordinator.data.tomorrow_interval_prices
 
-        # Calculate hourly averages for today
-        if today_intervals:
-            hourly_data = {}
-            for interval_key, price in today_intervals.items():
-                try:
-                    hour = interval_key.split(":")[0]
-                    hour_key = f"{hour}:00"
-                    if hour_key not in hourly_data:
-                        hourly_data[hour_key] = []
-                    hourly_data[hour_key].append(float(price))
-                except (ValueError, AttributeError):
-                    continue
+        today_hourly = self._average_by_hour(today_intervals)
+        tomorrow_hourly = self._average_by_hour(tomorrow_intervals)
 
-            for hour_key, prices in hourly_data.items():
-                if prices:
-                    today_hourly[hour_key] = sum(prices) / len(prices)
-
-        # Calculate hourly averages for tomorrow
-        if tomorrow_intervals:
-            hourly_data = {}
-            for interval_key, price in tomorrow_intervals.items():
-                try:
-                    hour = interval_key.split(":")[0]
-                    hour_key = f"{hour}:00"
-                    if hour_key not in hourly_data:
-                        hourly_data[hour_key] = []
-                    hourly_data[hour_key].append(float(price))
-                except (ValueError, AttributeError):
-                    continue
-
-            for hour_key, prices in hourly_data.items():
-                if prices:
-                    tomorrow_hourly[hour_key] = sum(prices) / len(prices)
-
-        # Convert to list format with datetime objects
-        today_date = now.date()
-        tomorrow_date = (now + timedelta(days=1)).date()
-
-        attrs["today_hourly_prices"] = self._convert_hourly_to_list(
-            today_hourly, today_date
-        )
-        attrs["tomorrow_hourly_prices"] = self._convert_hourly_to_list(
-            tomorrow_hourly, tomorrow_date
+        attrs["today_hourly_prices"] = self._price_list(today_hourly, {})
+        attrs["tomorrow_hourly_prices"] = self._price_list(
+            tomorrow_hourly, {}, day_offset=1
         )
 
         # Add statistics for today's hourly prices
