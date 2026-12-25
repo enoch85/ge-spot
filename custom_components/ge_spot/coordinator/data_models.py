@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 from homeassistant.util import dt as dt_util
 
 from ..api.base.data_structure import PriceStatistics
+from ..const.energy import EnergyUnit
 from ..const.time import TimeInterval
 from .data_validity import DataValidity, calculate_data_validity
 
@@ -70,6 +71,7 @@ class IntervalPriceData:
     source: str = ""
     area: str = ""
     source_currency: str = "EUR"
+    source_unit: str = EnergyUnit.MWH
     target_currency: str = "SEK"
     source_timezone: str = "UTC"
     target_timezone: str = "UTC"
@@ -551,6 +553,7 @@ class IntervalPriceData:
             "source": self.source,
             "area": self.area,
             "source_currency": self.source_currency,
+            "source_unit": self.source_unit,
             "target_currency": self.target_currency,
             "source_timezone": self.source_timezone,
             "target_timezone": self.target_timezone,
@@ -620,6 +623,7 @@ class IntervalPriceData:
             source=data.get("source", ""),
             area=data.get("area", ""),
             source_currency=data.get("source_currency", "EUR"),
+            source_unit=data.get("source_unit", EnergyUnit.MWH),
             target_currency=data.get("target_currency", "SEK"),
             source_timezone=data.get("source_timezone", "UTC"),
             target_timezone=data.get("target_timezone", "UTC"),

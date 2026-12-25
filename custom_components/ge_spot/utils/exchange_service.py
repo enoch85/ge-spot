@@ -8,8 +8,10 @@ import datetime
 import json
 import os
 import time
-from homeassistant.helpers.event import async_track_time_change
+from zoneinfo import ZoneInfo
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from ..const.currencies import Currency
 from ..const.network import Network
@@ -23,6 +25,39 @@ _LOGGER = logging.getLogger(__name__)
 # the config directory so it survives container/add-on recreation (e.g. version
 # upgrades), unlike the home-directory fallback in _get_default_cache_path.
 EXCHANGE_RATE_CACHE_FILENAME = "ge_spot_exchange_rates.json"
+
+ECB_TIMEZONE = ZoneInfo(ECB.TIMEZONE)
+
+
+def easter_sunday(year: int) -> datetime.date:
+    """Return the date of Easter in the Gregorian calendar (Butcher's algorithm)."""
+    a, (b, c) = year % 19, divmod(year, 100)
+    d = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    e = (32 + 2 * (b % 4) + 2 * (c // 4) - d - c % 4) % 7
+    month, day = divmod(d + e - 7 * ((a + 11 * d + 22 * e) // 451) + 114, 31)
+    return datetime.date(year, month, day + 1)
+
+
+def last_publication(now: datetime.datetime) -> datetime.datetime:
+    """Return when the ECB published its newest rates, by its own calendar.
+
+    Args:
+        now: Any time, timezone-aware
+
+    Returns:
+        16:00 Frankfurt time on the latest day with new rates
+    """
+    local = now.astimezone(ECB_TIMEZONE)
+    due = local.replace(hour=ECB.PUBLICATION_HOUR, minute=0, second=0, microsecond=0)
+    if due > local:
+        due -= datetime.timedelta(days=1)
+    while (
+        due.weekday() >= 5
+        or (due.month, due.day) in ECB.CLOSING_DAYS
+        or (due.date() - easter_sunday(due.year)).days in (-2, 1)
+    ):
+        due -= datetime.timedelta(days=1)
+    return due
 
 
 class ExchangeRateFetchError(Exception):
@@ -42,11 +77,11 @@ class ExchangeRateService:
         self.cache_file = cache_file or self._get_default_cache_path()
         self.rates = {}
         self.last_update = 0
+        self.rates_day = datetime.date.min  # The ECB's own date of the rates
         self.hass = None
         self._update_listeners = []
         self._handlers_registered = False
-        self._last_scheduled_update = 0
-        self._min_update_interval = 600  # 10 minutes
+        self._loss_logged = False
 
     def _get_default_cache_path(self):
         """Get default path for cache file."""
@@ -119,15 +154,21 @@ class ExchangeRateService:
             }  # Add cents with fixed rate to EUR
 
             # Find exchange rates in the XML
-            for cube in root.findall(".//ecb:Cube[@currency]", ns):
+            cubes = root.findall(".//ecb:Cube[@currency]", ns)
+            if not cubes:
+                return None
+            for cube in cubes:
                 currency = cube.attrib.get("currency")
                 rate = float(cube.attrib.get("rate"))
                 rates[currency] = rate
 
+            day = root.find(".//ecb:Cube[@time]", ns).attrib["time"]
+            self.rates_day = datetime.date.fromisoformat(day)
+
             _LOGGER.info("Fetched %d exchange rates", len(rates) - 1)
             return rates
         except Exception as e:
-            _LOGGER.error("Error parsing ECB XML: %s", e)
+            _LOGGER.debug("Error parsing ECB XML: %s", e)
             return None
 
     async def _load_cache(self):
@@ -135,14 +176,14 @@ class ExchangeRateService:
 
         Uses async file I/O only (aiofiles, which reads on a worker thread) so no
         blocking disk I/O runs on the event loop -- os.path.exists/getmtime would
-        each call the blocking os.stat. Cached rates older than
-        ECB.RATES_MAX_AGE_SECONDS are ignored (treated as a cache miss) so stale
-        rates can never be used for conversion.
+        each call the blocking os.stat. Outdated rates are ignored (treated as a
+        cache miss) so they can never be used for conversion.
         """
         try:
             async with aiofiles.open(self.cache_file, "r") as f:
                 content = await f.read()
             data = json.loads(content)
+            rates_day = datetime.date.fromisoformat(data.get("rates_day", "0001-01-01"))
         except FileNotFoundError:
             return False
         except Exception as e:
@@ -156,13 +197,8 @@ class ExchangeRateService:
         # if a legacy/hand-written file lacks it.
         timestamp = data.get("timestamp", 0)
         age = time.time() - timestamp
-        if age > ECB.RATES_MAX_AGE_SECONDS:
-            _LOGGER.info(
-                "Ignoring cached exchange rates: older than max age "
-                "(age: %.1fh, max: %.1fh)",
-                age / 3600,
-                ECB.RATES_MAX_AGE_SECONDS / 3600,
-            )
+        if self._outdated(timestamp, rates_day):
+            _LOGGER.debug("Ignoring outdated cached exchange rates (%.1fh)", age / 3600)
             return False
 
         self.rates = data["rates"]
@@ -172,6 +208,7 @@ class ExchangeRateService:
             self.rates[Currency.CENTS] = 100.0
 
         self.last_update = timestamp
+        self.rates_day = rates_day
 
         _LOGGER.info(
             "Loaded exchange rates from cache (age: %.1fs, currencies: %d)",
@@ -189,6 +226,7 @@ class ExchangeRateService:
             data = {
                 "rates": self.rates,
                 "timestamp": time.time(),
+                "rates_day": self.rates_day.isoformat(),
                 "date": datetime.datetime.now().isoformat(),
             }
 
@@ -204,8 +242,9 @@ class ExchangeRateService:
     async def get_rates(self, force_refresh=False):
         """Get exchange rates, always preferring fresh ECB data.
 
-        Rates are only ever returned when no older than ECB.RATES_MAX_AGE_SECONDS
-        (stale rates risk materially wrong prices). Resolution order:
+        Rates are only ever returned when fetched within ECB.RATES_MAX_AGE_SECONDS, or
+        when no newer ones were due before that (stale rates risk materially wrong
+        prices). Resolution order:
         fresh ECB fetch -> persistent cache within max age. The cache is written
         on every successful fetch, so it acts as a self-updating fallback. If
         nothing qualifies, an empty dict is returned and callers skip conversion
@@ -234,12 +273,13 @@ class ExchangeRateService:
                     await self._fetch_ecb_rates()
                 )  # retries; raises on failure
             except Exception as e:
-                _LOGGER.warning("Fetching fresh ECB rates failed after retries: %s", e)
+                _LOGGER.debug("Fetching fresh ECB rates failed after retries: %s", e)
 
             if fresh_rates:
                 _LOGGER.info("Successfully fetched fresh exchange rates.")
                 self.rates = fresh_rates
                 self.last_update = now
+                self._loss_logged = False
                 await self._save_cache()
 
         # Fresh fetch succeeded, or a fresh (<= max age) cache was loaded above.
@@ -250,21 +290,30 @@ class ExchangeRateService:
         # so currency conversion is skipped. The persistent cache (written on
         # every successful fetch) and the scheduled handlers recover us as soon
         # as ECB is reachable again.
-        _LOGGER.error(
+        _LOGGER.log(
+            logging.DEBUG if self._loss_logged else logging.ERROR,
             "No exchange rates within %dh available (ECB unreachable and no "
             "fresh cache). Currency conversion is paused; prices remain in their "
             "source currency until ECB is reachable again.",
             int(ECB.RATES_MAX_AGE_SECONDS // 3600),
         )
+        self._loss_logged = True
         self.rates = {}
         self.last_update = 0
         return self.rates
 
     def _rates_fresh(self):
         """Return True if currently held rates are within the max age."""
-        if not self.rates:
-            return False
-        return (time.time() - self.last_update) <= ECB.RATES_MAX_AGE_SECONDS
+        return bool(self.rates) and not self._outdated(self.last_update, self.rates_day)
+
+    @staticmethod
+    def _outdated(fetched_at: float, rates_day: datetime.date) -> bool:
+        """Return True if rates are past the max age and newer ones were due before."""
+        limit = dt_util.utcnow() - datetime.timedelta(seconds=ECB.RATES_MAX_AGE_SECONDS)
+        return (
+            fetched_at < limit.timestamp()
+            and rates_day < last_publication(limit).date()
+        )
 
     async def convert(self, amount, from_currency, to_currency):
         """Convert an amount from one currency to another."""
@@ -387,7 +436,7 @@ class ExchangeRateService:
     def register_update_handlers(self, hass):
         """Register update handlers with Home Assistant.
 
-        This sets up scheduled updates at specific times and on restart.
+        This looks for new rates on restart and as soon as they are due.
 
         Args:
             hass: Home Assistant instance
@@ -406,60 +455,23 @@ class ExchangeRateService:
         self.hass = hass
 
         # Update on startup
-        self.hass.bus.async_listen_once(
-            "homeassistant_started", self._handle_startup_update
-        )
+        self.hass.bus.async_listen_once("homeassistant_started", self._update_when_due)
 
-        # Set up scheduled updates at specific times
-        update_times = [
-            {"hour": 0, "minute": 0},  # Midnight (00:00)
-            {"hour": 6, "minute": 0},  # 06:00
-            {"hour": 12, "minute": 0},  # 12:00
-            {"hour": 18, "minute": 0},  # 18:00
-        ]
-
-        for update_time in update_times:
-            listener = async_track_time_change(
+        self._update_listeners.append(
+            async_track_time_interval(
                 self.hass,
-                self._handle_scheduled_update,
-                hour=update_time["hour"],
-                minute=update_time["minute"],
+                self._update_when_due,
+                datetime.timedelta(minutes=ECB.RETRY_INTERVAL_MINUTES),
             )
-            self._update_listeners.append(listener)
+        )
 
         self._handlers_registered = True
         _LOGGER.info("Registered exchange rate update handlers")
 
-    async def _handle_startup_update(self, _event):
-        """Handle exchange rate update on HA startup."""
-        _LOGGER.info("Updating exchange rates on Home Assistant startup")
-        try:
+    async def _update_when_due(self, _: object) -> None:
+        """Fetch new rates once they are due, until they are there."""
+        if self.rates_day < last_publication(dt_util.utcnow()).date():
             await self.get_rates(force_refresh=True)
-            self._last_scheduled_update = time.time()
-        except Exception as e:
-            _LOGGER.error(f"Error updating exchange rates on startup: {e}")
-
-    async def _handle_scheduled_update(self, _now):
-        """Handle scheduled exchange rate update."""
-        # Check if enough time has passed since last update to prevent duplicate rapid updates
-        current_time = time.time()
-        time_since_last = current_time - self._last_scheduled_update
-
-        if time_since_last < self._min_update_interval:
-            _LOGGER.debug(
-                f"Skipping duplicate exchange rate update at {_now.strftime('%H:%M')} "
-                f"(last update was {time_since_last:.1f}s ago)"
-            )
-            return
-
-        _LOGGER.info(
-            f"Running scheduled exchange rate update at {_now.strftime('%H:%M')}"
-        )
-        try:
-            await self.get_rates(force_refresh=True)
-            self._last_scheduled_update = current_time
-        except Exception as e:
-            _LOGGER.error(f"Error in scheduled exchange rate update: {e}")
 
 
 # Global instance for reuse

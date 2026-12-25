@@ -612,6 +612,17 @@ class UnifiedPriceManager:
             # Always clear flag when done
             self._health_check_in_progress = False
 
+    def _exchange_rate_changed(self, cached: IntervalPriceData) -> bool:
+        """Whether the cached prices were converted with another rate than the present."""
+        rates = self._exchange_service.rates
+        return (
+            cached.ecb_rate is not None
+            and cached.source_currency in rates
+            and cached.target_currency in rates
+            and cached.ecb_rate
+            != rates[cached.target_currency] / rates[cached.source_currency]
+        )
+
     def _price_config_changed(self, cached_price_data) -> bool:
         """Whether the current price config differs from the cached data's.
 
@@ -690,6 +701,15 @@ class UnifiedPriceManager:
         cached_price_data = self._cache_manager.get_data(
             area=self.area, target_date=today_date
         )
+
+        # New exchange rates count at once: convert the cached prices again
+        if cached_price_data and self._exchange_rate_changed(cached_price_data):
+            cached_price_data = await self._data_processor.process(
+                cached_price_data.to_cache_dict() | {"using_cached_data": True}
+            )
+            self._cache_manager.store(
+                area=self.area, source=cached_price_data.source, data=cached_price_data
+            )
 
         # During special window (13:00-15:00), if cached data has "tomorrow" prices,
         # verify they're actually for tomorrow (not stale data from yesterday).
