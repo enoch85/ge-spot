@@ -272,6 +272,8 @@ class BaseElectricityPriceSensor(SensorEntity):
                             minute,
                             0,
                             tzinfo=target_tz,
+                            # The second of the two equal hours when clocks go back
+                            fold=int(hhmm_key.endswith("_2")),
                         )
                         price = today_prices[hhmm_key]
                         raw_price = today_raw_prices.get(hhmm_key)
@@ -319,6 +321,8 @@ class BaseElectricityPriceSensor(SensorEntity):
                             minute,
                             0,
                             tzinfo=target_tz,
+                            # The second of the two equal hours when clocks go back
+                            fold=int(hhmm_key.endswith("_2")),
                         )
                         price = tomorrow_prices[hhmm_key]
                         raw_price = tomorrow_raw_prices.get(hhmm_key)
@@ -342,6 +346,10 @@ class BaseElectricityPriceSensor(SensorEntity):
                 attrs["tomorrow_interval_prices"] = []
         else:
             attrs["tomorrow_interval_prices"] = []
+
+        # In time order: the keys mix the quarters of the two equal hours
+        for name in ("today_interval_prices", "tomorrow_interval_prices"):
+            attrs[name].sort(key=lambda entry: entry["time"].timestamp())
 
         return attrs
 

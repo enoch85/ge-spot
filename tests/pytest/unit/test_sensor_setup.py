@@ -443,6 +443,31 @@ async def test_market_price_sensor_lists_the_market_price(hass: HomeAssistant) -
     assert lists["sensor.gespot_current_price_nl"] == [(0.29, 0.13), (0.31, 0.15)]
 
 
+@pytest.mark.parametrize(
+    "now,day",
+    [("2026-10-24T12:00:00Z", "tomorrow"), ("2026-10-25T12:00:00Z", "today")],
+)
+def test_two_equal_hours_have_their_own_times(freezer, now: str, day: str) -> None:
+    """When the clocks go back, the lists give 02:00 to 03:00 twice, in order."""
+    freezer.move_to(now)
+    keys = ["01:45", "02:00_1", "02:45_1", "02:00_2", "02:45_2", "03:00"]
+    data = IntervalPriceData(**{f"{day}_interval_prices": dict(zip(keys, range(6)))})
+    coordinator = MagicMock(data=data)
+    coordinator._tz_service.target_timezone = dt_util.get_time_zone("Europe/Stockholm")
+    config = {Config.AREA: "SE4", Config.CURRENCY: "SEK"}
+    sensor = BaseElectricityPriceSensor(coordinator, config, "current_price", "Price")
+
+    prices = sensor.extra_state_attributes[f"{day}_interval_prices"]
+    assert [(row["time"].isoformat()[11:], row["value"]) for row in prices] == [
+        ("01:45:00+02:00", 0),
+        ("02:00:00+02:00", 1),
+        ("02:45:00+02:00", 2),
+        ("02:00:00+01:00", 3),
+        ("02:45:00+01:00", 4),
+        ("03:00:00+01:00", 5),
+    ]
+
+
 @pytest.mark.asyncio
 async def test_sensor_platform_setup(hass, monkeypatch):
     """Test that sensor platform can be set up without errors."""
