@@ -414,6 +414,7 @@ class DataProcessor:
             "source": source_name,  # Use source_name identified earlier
             "area": self.area,
             "source_currency": input_source_currency,  # Store the actual source currency used
+            "source_unit": source_unit,
             "target_currency": self.target_currency,
             "source_timezone": input_source_timezone,  # Store the actual source timezone used
             "target_timezone": (

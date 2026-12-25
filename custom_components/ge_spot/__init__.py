@@ -32,8 +32,8 @@ async def async_setup(hass: HomeAssistant, config):  # pylint: disable=unused-ar
     # Initialize exchange rate service and register update handlers.
     # A failure here (e.g. ECB briefly unreachable with no fresh cache) must NOT
     # block the integration from loading: the service degrades gracefully (fresh
-    # fetch -> persistent cache, capped at 24h) and the scheduled handlers keep
-    # retrying, so we log and continue rather than fail setup.
+    # fetch -> persistent cache) and the scheduled handlers keep retrying, so we
+    # log and continue rather than fail setup.
     try:
         exchange_service = await get_exchange_service(hass=hass)
         exchange_service.register_update_handlers(hass)
