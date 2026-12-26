@@ -591,3 +591,32 @@ def test_data_ending_in_the_second_of_two_equal_hours() -> None:
     prices = {"02:45_1": 1.0, "02:30_2": 1.0}
     validity = calculate_data_validity(prices, {}, now, "02:45_1", str(tz))
     assert validity.intervals_remaining(now) > 0
+
+
+@pytest.mark.parametrize(
+    "now, keys, valid_until, left",
+    [
+        ("2027-06-01T00:05+02:00", ["23:45"], "2027-06-02T00:00:00+02:00", 95),
+        ("2027-03-28T00:05+01:00", ["23:45"], "2027-03-29T00:00:00+02:00", 91),
+        ("2027-10-31T00:05+02:00", ["23:45"], "2027-11-01T00:00:00+01:00", 99),
+        ("2027-10-31T02:05+02:00", ["02:45_1"], "2027-10-31T02:00:00+01:00", 3),
+        (
+            "2027-10-31T02:35+02:00",
+            ["02:45_1", "02:30_2"],
+            "2027-10-31T02:45:00+01:00",
+            4,
+        ),
+    ],
+)
+def test_remaining_prices_when_the_clocks_change(
+    now: str, keys: list[str], valid_until: str, left: int
+) -> None:
+    """The prices that are left are counted in real time, not by the clock."""
+    tz = ZoneInfo("Europe/Stockholm")
+    local_now = datetime.fromisoformat(now).astimezone(tz)
+
+    validity = calculate_data_validity(
+        dict.fromkeys(keys, 1.0), {}, local_now, keys[0], str(tz)
+    )
+    assert validity.data_valid_until.isoformat() == valid_until
+    assert validity.intervals_remaining(local_now) == left
