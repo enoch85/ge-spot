@@ -139,8 +139,11 @@ class DataValidity:
         if not self.data_valid_until:
             return 0
 
-        # Simple: remaining seconds / interval seconds
-        remaining_seconds = (self.data_valid_until - now).total_seconds()
+        # Remaining seconds / interval seconds, counted in UTC because the clocks can
+        # change before the data runs out
+        remaining_seconds = (
+            dt_util.as_utc(self.data_valid_until) - now
+        ).total_seconds()
         remaining_intervals = int(
             remaining_seconds / TimeInterval.get_interval_seconds()
         )
@@ -289,14 +292,14 @@ def calculate_data_validity(
     ]
 
     if all_intervals:
-        # The latest on the clock, because intervals_remaining counts by the clock too
-        validity.last_valid_interval = max(all_intervals)
+        validity.last_valid_interval = all_intervals[-1]
 
-        # Add interval duration to get data_valid_until. The addition drops the fold
+        # Add interval duration to get data_valid_until, in UTC as in intervals_remaining
         interval_minutes = TimeInterval.get_interval_minutes()
         validity.data_valid_until = (
-            validity.last_valid_interval + timedelta(minutes=interval_minutes)
-        ).replace(fold=validity.last_valid_interval.fold)
+            dt_util.as_utc(validity.last_valid_interval)
+            + timedelta(minutes=interval_minutes)
+        ).astimezone(tz)
 
         # Check if we have minimum data (at least rest of today)
         # This means we have intervals from now until at least end of today
